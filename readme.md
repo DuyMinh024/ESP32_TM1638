@@ -15,9 +15,11 @@ Dự án PlatformIO điều khiển động cơ **Servo SG90** và hiển thị 
 | | `STB` | `GPIO 4` | Strobe (Chip Select) |
 | | `CLK` | `GPIO 5` | Clock |
 | | `DIO` | `GPIO 6` | Data Input / Output |
-| **Servo SG90** | `VCC (Đỏ)` | `5V` | Cấp nguồn 5V cho động cơ |
-| | `GND (Nâu/Đen)` | `GND` | Nối mass chung |
-| | `PWM (Cam/Vàng)` | `GPIO 7` | Tín hiệu điều khiển góc xung PWM |
+| **Servo SG90 #1 (Motor 1)** | `PWM (Cam/Vàng)` | `GPIO 7` | Tín hiệu xung điều khiển Motor 1 ($0^\circ - 180^\circ$) |
+| **Servo SG90 #2 (Motor 2)** | `PWM (Cam/Vàng)` | `GPIO 8` | Tín hiệu xung điều khiển Motor 2 ($0^\circ - 180^\circ$) |
+| **Servo SG90 #3 (Motor 3)** | `PWM (Cam/Vàng)` | `GPIO 9` | Tín hiệu xung điều khiển Motor 3 ($0^\circ - 180^\circ$) |
+| **Servo SG90 #4 (Motor 4)** | `PWM (Cam/Vàng)` | `GPIO 10` | Tín hiệu xung điều khiển Motor 4 ($0^\circ - 180^\circ$) |
+| **Nguồn Động cơ 1-4** | `VCC (Đỏ)` / `GND` | `5V / GND` | Cấp nguồn 5V DC (> 2A) riêng cho 4 Servo |
 
 > ⚠️ **Chú ý:** ESP32-S3 N16R8 sử dụng Octal SPI Flash & PSRAM chiếm các chân **GPIO 26 -> GPIO 37**. Không cắm vào các chân này.
 
@@ -72,21 +74,25 @@ Dự án tự động tải các thư viện qua `platformio.ini`:
 
 ## 🎯 5. Kịch bản điều khiển & Hệ thống HMI 2 bước
 
-- **Khởi động:** Hiển thị dòng chữ `PAGE-SYS`, Servo quay về góc `90°`, LED 7 đoạn hiển thị tĩnh `POS   90`.
+- **Khởi động:** Hiển thị dòng chữ `PAGE-SYS`, 4 Servo quay về góc `90°`, LED 7 đoạn hiển thị tĩnh `M1   90`, sáng LED 1 chỉ thị Motor 1.
 - **Quy chuẩn Tương tác 2 bước (Chống bấm nhầm):**
   - **Lần bấm 1 (Select):** LED 7 đoạn nhấp nháy tên chức năng (300ms Sáng / 200ms Tắt), LED đơn chỉ thị tương ứng nhấp nháy đồng bộ.
   - **Lần bấm 2 (Confirm):** Nhấn lại phím đó trong 5s để xác nhận thực thi chức năng và hiển thị tĩnh. Sau 5s không nhấn sẽ tự động hủy về trạng thái tĩnh ban đầu.
+- **Quy tắc điều khiển Đa Động cơ:** Mọi thao tác từ nút S1 $\rightarrow$ S5 áp dụng cho **Động cơ đang được chọn (`selectedMotor` = 1..4)** trong Menu 8-2. Hiển thị mã Motor: `Mx  xxx` và sáng LED 1 $\rightarrow$ 4 tương ứng.
 - **Chức năng 8 nút bấm:**
-  - **S1:** Tăng tốc độ hệ thống `SPD  UP ` $\rightarrow$ `SPD  xxx` (Bar Graph 8 LED).
-  - **S2:** Giảm tốc độ hệ thống `SPD DOWN` $\rightarrow$ `SPD  xxx` (Bar Graph 8 LED).
-  - **S3:** Về vị trí Home 90° `SET  HOM` $\rightarrow$ `HOME  90` (Sáng LED 4 & 5).
-  - **S4:** Đưa về góc cực trái 0° `SET    0` $\rightarrow$ `POS    0` (Sáng duy nhất LED 1).
-  - **S5:** Đưa về góc cực phải 180° `SET  180` $\rightarrow$ `POS  180` (Sáng duy nhất LED 8).
-  - **S6 & S7:** Dự phòng mở rộng (`RES    6`, `RES    7`).
+  - **S1:** Tinh chỉnh quay Trái $-5^\circ$ của Motor đang chọn (1 bước tức thì Direct Action): `motorAngles[selectedMotor-1] -= 5`, hiển thị `Mx  xxx` (Sáng LED chỉ thị Motor).
+  - **S2:** Tinh chỉnh quay Phải $+5^\circ$ của Motor đang chọn (1 bước tức thì Direct Action): `motorAngles[selectedMotor-1] += 5`, hiển thị `Mx  xxx` (Sáng LED chỉ thị Motor).
+  - **S3:** Về vị trí Home 90° của Motor đang chọn `SET  HOM` $\rightarrow$ `Mx   90` (Sáng LED chỉ thị Motor).
+  - **S4:** Đưa về góc cực trái 0° của Motor đang chọn `SET    0` $\rightarrow$ `Mx    0` (Sáng LED chỉ thị Motor).
+  - **S5:** Đưa về góc cực phải 180° của Motor đang chọn `SET  180` $\rightarrow$ `Mx  180` (Sáng LED chỉ thị Motor).
+  - **S6:** Dự phòng mở rộng (`RES    6`).
+  - **S7:** Bật / Tắt Nguồn Hệ Thống (Power Standby Toggle):
+    - **Tắt Nguồn (2 bước):** Lần 1 nhấp nháy `PWR  OFF` $\rightarrow$ Lần 2 xác nhận vào **Standby**: Tắt toàn bộ màn hình 7 đoạn & 8 LED, ngắt xung Servo (`detach`), khóa bàn phím S1-S6/S8.
+    - **Bật Nguồn (1 chạm):** Nhấn 1 lần S7 khi đang Standby: Thức dậy tức thì, khởi tạo lại xung Servo (`attach`), hiển thị tĩnh `PWR   ON` (1s) rồi khôi phục màn hình chính.
   - **S8:** Hệ thống Menu đa cấp & Bàn phím số ảo (`MENU-ROT` $\rightarrow$ `SEL  1-8`):
     - **8-1:** Chọn chế độ MAN / AUTO (`MOD-MANU`, `MOD-AUTO`).
     - **8-2:** Chọn Động cơ 1 $\rightarrow$ 4 (`MTR 1 OK` ... `MTR 4 OK`, bị khóa `LOCK-AUT` khi đang ở Auto).
-    - **8-3:** Bàn phím số ảo 2 Bank nhập xung Servo 500-2400us (`INPUT-P ` $\rightarrow$ `PULSE-OK`).
+    - **8-3:** Bàn phím số ảo 2 Bank nhập góc trực tiếp 0-180° (`A1   xxx` / `A2   xxx` $\rightarrow$ `SET  xxx` / `ERR  180`).
     - **8-4:** Dịch vụ nạp code không dây OTA Wi-Fi SoftAP (`ESP32S3_TM1638_OTA` / `12345678`), báo tiến trình `OTA 045%` & Bar graph 8 LED.
     - **8-8:** Thoát Menu quay về Màn hình chính (`EXIT-MNU`).
 
@@ -115,6 +121,11 @@ Dự án tự động tải các thư viện qua `platformio.ini`:
 | **2026-08-25 02:10** | Tối ưu Toàn diện các Lỗi Nâng cao Review Pass 2 & Pass 3 | Sửa race condition phím trong `main.cpp` (NR-01), chặn phím phản hồi (NR-02), khôi phục LED Motor sau FEEDBACK (NR-03), thêm Timeout 30s cho các Sub-menu (NR-04), căn trái bàn phím ảo (NR-05), chuyển callback `onEnd` OTA sang non-blocking 900ms LED (NR3-01). Cập nhật cây thư mục và Work Log `readme.md`. Biên dịch `pio run` THÀNH CÔNG (11.73s). | ✅ ĐÃ HOÀN THÀNH |
 | **2026-08-25 02:14** | Tối ưu Pass 4 Review & Khôi phục Ngữ cảnh HMI Chính xác | Sửa khôi phục LED Motor theo ngữ cảnh (NR4-02), đồng bộ Phím 8 làm nút OK trên Bank 2 Keypad (NR4-03), tối ưu thứ tự `otaManager_loop()` (NR4-05), khôi phục hiển thị màn hình chính theo đúng ngữ cảnh `SPD`/`HOME`/`POS` (NR4-06). Cập nhật `workflow.md` & `readme.md`. Biên dịch `pio run` THÀNH CÔNG (9.73s). | ✅ ĐÃ HOÀN THÀNH |
 | **2026-08-25 02:29** | Xử lý Lỗi Nạp Code & Nạp Firmware lên ESP32-S3 | Phát hiện `pio run --target upload` tự động không nhận dạng đúng cổng Serial. Đã bổ sung `upload_port = COM10` vào `platformio.ini`. Thực thi nạp firmware trực tiếp lên cổng **COM10** thành công 100% (763KB flashed, Hard reset via RTS). | ✅ ĐÃ HOÀN THÀNH |
+| **2026-08-25 10:10** | Triển khai Nút S7 Bật/Tắt Nguồn Hệ Thống (Standby Toggle) | Lập trình `page7.cpp` & `page_manager.cpp` chế độ Standby: Tắt toàn bộ LED/màn hình 7 đoạn, ngắt xung Servo (`detach`), khóa bàn phím S1-S6/S8 khi OFF; thức dậy 1 chạm S7 (`attach`), hiển thị tĩnh `PWR   ON` (1s) rồi khôi phục màn hình chính. Biên dịch `pio run` THÀNH CÔNG (4.24s). | ✅ ĐÃ HOÀN THÀNH |
+| **2026-08-25 10:30** | Triển khai Nút S1 (Quay Trái $-5^\circ$) & Nút S2 (Quay Phải $+5^\circ$) | Lập trình `page1.cpp` & `page2.cpp` cơ chế 1 bước tức thì (Direct Action): S1 quay trái $-5^\circ$, S2 quay phải $+5^\circ$, cập nhật góc Servo & hiển thị `POS xxx`, bật duy nhất LED chỉ thị hướng (LED 1 cho Trái, LED 2 cho Phải). Biên dịch `pio run` THÀNH CÔNG (4.29s). | ✅ ĐÃ HOÀN THÀNH |
+| **2026-08-25 10:40** | Triển khai Hệ thống Điều khiển Đa Động cơ (4x Servo SG90) | Lập trình hỗ trợ độc lập 4 động cơ Servo SG90 (GPIO 7, 8, 9, 10). Cập nhật `main.cpp`, `pinout.h`, `page_common.h`, `page1.cpp` -> `page5.cpp`, `page7.cpp`, `page8.cpp`, `ota_manager.cpp`. Các nút S1-S5 điều khiển Motor đang chọn (`selectedMotor` 1..4), hiển thị `Mx  xxx` và sáng LED 1..4 chỉ thị. Biên dịch `pio run` THÀNH CÔNG (10.58s). | ✅ ĐÃ HOÀN THÀNH |
+| **2026-08-25 10:45** | Triển khai Bàn Phím Số Ảo Nhập Góc Trực Tiếp 0-180° (Menu 8-3) | Lập trình `page8.cpp` bàn phím số ảo 2 Bank với tiền tố `A1   xxx` (Bank 1: 0-4) & `A2   xxx` (Bank 2: 5-9), kiểm tra giới hạn $0 \le \text{Góc} \le 180$: hợp lệ quay ngay `SET  xxx` & về Root, vượt $180^\circ$ báo `ERR  180` & xóa đệm. Biên dịch `pio run` THÀNH CÔNG (11.69s). | ✅ ĐÃ HOÀN THÀNH |
+
 
 
 

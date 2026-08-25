@@ -9,13 +9,13 @@
 // 1. KHỞI TẠO ĐỐI TƯỢNG VÀ BIẾN TOÀN CỤC
 // ==========================================
 TM1638plus tm(TM_STB_PIN, TM_CLK_PIN, TM_DIO_PIN, true);
-Servo myServo;
+Servo servos[4];
 
-int currentServoAngle = 90; // Góc servo mặc định (0 - 180 độ)
-int currentSpeed = 50;      // Tốc độ mặc định ban đầu là 50% (dải 0% - 100%)
-SystemMode currentMode = MODE_MAN; // Mặc định chế độ Manual
-uint8_t selectedMotor = 1;         // Động cơ chọn mặc định 1
-uint16_t customPulseUs = 1500;     // Thông số xung mặc định 1500us
+int motorAngles[4] = {90, 90, 90, 90}; // Góc mặc định 90 độ cho 4 Motor
+int currentSpeed = 50;                  // Tốc độ mặc định ban đầu 50%
+SystemMode currentMode = MODE_MAN;     // Mặc định chế độ Manual
+uint8_t selectedMotor = 1;             // Động cơ chọn mặc định 1
+uint16_t customPulseUs = 1500;         // Thông số xung mặc định 1500us
 
 static uint8_t lastButtonState = 0;
 static unsigned long lastButtonReadTime = 0;
@@ -25,7 +25,7 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   Serial.println("\n========================================================");
-  Serial.println("   ESP32-S3 + TM1638 + SG90 Modular Pages System");
+  Serial.println("   ESP32-S3 + TM1638 + 4x SG90 Servos Multi-Motor System");
   Serial.println("========================================================");
 
   // 1. Khởi tạo TM1638
@@ -33,13 +33,18 @@ void setup() {
   tm.brightness(3);
   tm.reset();
 
-  // 2. Khởi tạo Servo SG90
+  // 2. Khởi tạo 4 Servo SG90 (Channels 0-3)
   ESP32PWM::allocateTimer(0);
-  myServo.setPeriodHertz(50);
-  myServo.attach(SERVO_PIN, 500, 2400);
+  ESP32PWM::allocateTimer(1);
+  ESP32PWM::allocateTimer(2);
+  ESP32PWM::allocateTimer(3);
 
-  // Đặt góc ban đầu về 90 độ
-  setServoAngle(currentServoAngle);
+  const uint8_t servoPins[4] = {SERVO1_PIN, SERVO2_PIN, SERVO3_PIN, SERVO4_PIN};
+  for (uint8_t i = 0; i < 4; i++) {
+    servos[i].setPeriodHertz(50);
+    servos[i].attach(servoPins[i], 500, 2400);
+    setMotorAngle(i + 1, 90);
+  }
 
   // 3. Khởi tạo dịch vụ OTA
   otaManager_init();
@@ -50,7 +55,8 @@ void setup() {
   // Hiển thị chào mừng ban đầu
   tm.displayText("PAGE-SYS");
   delay(1200);
-  updateDisplay("POS ", currentServoAngle);
+  updateDisplay("M1  ", motorAngles[0]);
+  tm.setLED(0, 1); // Bật LED 1 chỉ thị Motor 1 đang chọn mặc định
 }
 
 void loop() {
@@ -89,11 +95,12 @@ void loop() {
 // ==========================================
 // CÁC HÀM TIỆN ÍCH DÙNG CHUNG
 // ==========================================
-void setServoAngle(int angle) {
+void setMotorAngle(uint8_t motorIndex, int angle) {
+  if (motorIndex < 1 || motorIndex > 4) return;
   angle = constrain(angle, 0, 180);
-  currentServoAngle = angle;
-  myServo.write(angle);
-  Serial.printf("[SERVO] Dat goc: %d do\n", angle);
+  motorAngles[motorIndex - 1] = angle;
+  servos[motorIndex - 1].write(angle);
+  Serial.printf("[SERVO] Motor %d dat goc: %d do\n", motorIndex, angle);
 }
 
 void updateDisplay(const char* prefix, int value) {

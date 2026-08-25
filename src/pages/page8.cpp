@@ -52,11 +52,11 @@ static void showFeedback(const char* text) {
 
 static void renderKeypadDisplay() {
     char buf[9];
-    const char* bankPrefix = (keypadBank == KEYPAD_BANK_1) ? "P1" : "P2";
+    const char* bankPrefix = (keypadBank == KEYPAD_BANK_1) ? "A1" : "A2";
     if (pulseBufferLen == 0) {
         snprintf(buf, sizeof(buf), "%-2s      ", bankPrefix);
     } else {
-        snprintf(buf, sizeof(buf), "%-2s%-6s", bankPrefix, pulseBuffer);
+        snprintf(buf, sizeof(buf), "%-2s%6s", bankPrefix, pulseBuffer);
     }
     tm.displayText(buf);
 }
@@ -138,9 +138,12 @@ void page8_handleKey(uint8_t keyIndex) {
                 } else if (keyIndex == 8) {
                     menuState = MENU_STATE_NONE;
                     Serial.println("[PAGE 8] Xac nhan Thoat Menu -> Tro ve Màn hình chính");
-                    updateDisplay("POS ", currentServoAngle);
+                    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+                    char prefix[5];
+                    snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+                    updateDisplay(prefix, motorAngles[mIdx - 1]);
                     for (uint8_t k = 0; k < 8; k++) {
-                        tm.setLED(k, 0);
+                        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
                     }
                 }
             } else {
@@ -190,7 +193,7 @@ void page8_handleKey(uint8_t keyIndex) {
         if (keypadBank == KEYPAD_BANK_1) {
             if (keyIndex >= 1 && keyIndex <= 5) {
                 char digit = '0' + (keyIndex - 1);
-                if (pulseBufferLen < 6) {
+                if (pulseBufferLen < 3) {
                     pulseBuffer[pulseBufferLen++] = digit;
                     pulseBuffer[pulseBufferLen] = '\0';
                 }
@@ -208,15 +211,27 @@ void page8_handleKey(uint8_t keyIndex) {
             } else if (keyIndex == 8) {
                 if (pulseBufferLen > 0) {
                     long val = atol(pulseBuffer);
-                    customPulseUs = (uint16_t)constrain(val, 500, 2400);
+                    if (val >= 0 && val <= 180) {
+                        uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+                        setMotorAngle(mIdx, (int)val);
+                        Serial.printf("[PAGE 8-3] Xac nhan goc quay Motor %d: %ld do\n", mIdx, val);
+                        char setBuf[9];
+                        snprintf(setBuf, sizeof(setBuf), "SET  %3ld", val);
+                        pulseBuffer[0] = '\0';
+                        pulseBufferLen = 0;
+                        showFeedback(setBuf);
+                    } else {
+                        Serial.printf("[PAGE 8-3] Goc nhap khong hop le (%ld > 180) -> Canh bao ERR 180\n", val);
+                        pulseBuffer[0] = '\0';
+                        pulseBufferLen = 0;
+                        showFeedback("ERR  180");
+                    }
                 }
-                Serial.printf("[PAGE 8-3] Xac nhan Xung: %d us\n", customPulseUs);
-                showFeedback("PULSE-OK");
             }
         } else {
             if (keyIndex >= 1 && keyIndex <= 5) {
                 char digit = '5' + (keyIndex - 1);
-                if (pulseBufferLen < 6) {
+                if (pulseBufferLen < 3) {
                     pulseBuffer[pulseBufferLen++] = digit;
                     pulseBuffer[pulseBufferLen] = '\0';
                 }
@@ -232,13 +247,24 @@ void page8_handleKey(uint8_t keyIndex) {
                 }
                 renderKeypadDisplay();
             } else if (keyIndex == 8) {
-                // NR4-03: Phím 8 ở Bank 2 cũng đóng vai trò OK xác nhận giá trị xung
                 if (pulseBufferLen > 0) {
                     long val = atol(pulseBuffer);
-                    customPulseUs = (uint16_t)constrain(val, 500, 2400);
+                    if (val >= 0 && val <= 180) {
+                        uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+                        setMotorAngle(mIdx, (int)val);
+                        Serial.printf("[PAGE 8-3 Bank 2] Xac nhan goc quay Motor %d: %ld do\n", mIdx, val);
+                        char setBuf[9];
+                        snprintf(setBuf, sizeof(setBuf), "SET  %3ld", val);
+                        pulseBuffer[0] = '\0';
+                        pulseBufferLen = 0;
+                        showFeedback(setBuf);
+                    } else {
+                        Serial.printf("[PAGE 8-3 Bank 2] Goc nhap khong hop le (%ld > 180) -> Canh bao ERR 180\n", val);
+                        pulseBuffer[0] = '\0';
+                        pulseBufferLen = 0;
+                        showFeedback("ERR  180");
+                    }
                 }
-                Serial.printf("[PAGE 8-3 Bank 2] Xac nhan Xung: %d us\n", customPulseUs);
-                showFeedback("PULSE-OK");
             }
         }
     } else if (menuState == MENU_STATE_OTA_SERVICE) {

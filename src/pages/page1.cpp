@@ -5,28 +5,25 @@ void page1_init() {
 }
 
 void page1_execute() {
-    // Tăng tốc độ thêm 10%, giới hạn tối đa 100%
-    if (currentSpeed < 100) {
-        currentSpeed += 10;
-        if (currentSpeed > 100) {
-            currentSpeed = 100;
-        }
-    }
+    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+    setMotorAngle(mIdx, motorAngles[mIdx - 1] - 5);
 
     // In log xác nhận ra Serial Monitor
-    Serial.printf("[PAGE 1] Nhan nut S1 -> Tang toc do: %d%%\n", currentSpeed);
+    Serial.printf("[PAGE 1] Nhan S1 -> Motor %d Quay Trai -5 do | Goc: %d do\n", mIdx, motorAngles[mIdx - 1]);
 
-    // Hiển thị LED 7 đoạn: SPD  xxx
-    updateDisplay("SPD ", currentSpeed);
+    // Hiển thị LED 7 đoạn: Mx  xxx
+    char prefix[5];
+    snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+    updateDisplay(prefix, motorAngles[mIdx - 1]);
 
-    // 8 LED đơn hiển thị dạng thanh đo Bar Graph theo % tốc độ
-    uint8_t activeLeds = (currentSpeed * 8) / 100;
+    // Sáng LED đơn chỉ thị Motor đang chọn (LED 1..4)
     for (uint8_t k = 0; k < 8; k++) {
-        tm.setLED(k, k < activeLeds ? 1 : 0);
+        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
     }
 }
 
 void page1_loop() {
     // Vòng lặp chạy nền nếu cần
 }
+
 

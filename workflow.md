@@ -1,4 +1,4 @@
-﻿# 🔄 QUY TRÌNH PHÁT TRIỂN & ĐẶC TẢ CHI TIẾT Ý TƯỞNG (WORKFLOW.MD)
+# 🔄 QUY TRÌNH PHÁT TRIỂN & ĐẶC TẢ CHI TIẾT Ý TƯỞNG (WORKFLOW.MD)
 **Dự án:** `esp32s3_tm1638`  
 **Mục tiêu:** Bản đặc tả ý tưởng toàn diện cho 8 nút bấm ($S_1 \rightarrow S_8$), 8 LED đơn, 8 LED 7 đoạn và điều khiển Servo SG90 trên ESP32-S3 N16R8.
 
@@ -13,9 +13,11 @@
 | | `STB` | `GPIO 4` | Strobe (CS) | Chọn chip |
 | | `CLK` | `GPIO 5` | Clock | Xung nhịp đồng bộ |
 | | `DIO` | `GPIO 6` | Data I/O | Dữ liệu 2 chiều |
-| **Servo SG90** | `VCC (Đỏ)` | `5V` | Nguồn động cơ | Dùng nguồn 5V riêng nếu tải nặng |
-| | `GND (Nâu/Đen)`| `GND` | Nối đất | Nối chung mass với ESP32 |
-| | `PWM (Cam/Vàng)`| `GPIO 7` | PWM Signal | Tín hiệu xung góc $0^\circ - 180^\circ$ |
+| **Servo SG90 #1 (Motor 1)** | `PWM (Cam/Vàng)`| `GPIO 7` | PWM Motor 1 | Tín hiệu xung góc $0^\circ - 180^\circ$ |
+| **Servo SG90 #2 (Motor 2)** | `PWM (Cam/Vàng)`| `GPIO 8` | PWM Motor 2 | Tín hiệu xung góc $0^\circ - 180^\circ$ |
+| **Servo SG90 #3 (Motor 3)** | `PWM (Cam/Vàng)`| `GPIO 9` | PWM Motor 3 | Tín hiệu xung góc $0^\circ - 180^\circ$ |
+| **Servo SG90 #4 (Motor 4)** | `PWM (Cam/Vàng)`| `GPIO 10`| PWM Motor 4 | Tín hiệu xung góc $0^\circ - 180^\circ$ |
+| **Nguồn Động cơ Servo 1-4** | `VCC (Đỏ)` / `GND` | `5V / GND` | Nguồn cấp | Dùng nguồn 5V riêng ngoài nếu tải nặng |
 
 > ⛔ **VÙNG CẤM TUYỆT ĐỐI:** Không nối bất kỳ dây nào vào dải **GPIO 26 $\rightarrow$ GPIO 37** (Octal Flash & PSRAM N16R8).
 
@@ -41,55 +43,93 @@ stateDiagram-v2
 1. **Lần bấm 1 (Select):** LED 7 đoạn nhấp nháy tên chức năng (300ms Sáng / 200ms Tắt, dùng `millis()` Non-blocking). LED đơn tương ứng nhấp nháy đồng bộ.
 2. **Lần bấm 2 (Confirm):** Nhấn lại đúng phím đó $\rightarrow$ Dừng nhấp nháy, thực thi lệnh và hiển thị thông số tĩnh.
 3. **Chuyển phím / Timeout:** Nhấn phím khác sẽ chuyển sang nhấp nháy phím mới; sau 5 giây không xác nhận sẽ tự động hủy về trạng thái tĩnh ban đầu.
+4. **Ngoại lệ 1 bước (Direct Action):** Riêng hai nút tinh chỉnh góc $S_1$ (Quay trái $-5^\circ$) và $S_2$ (Quay phải $+5^\circ$) phản hồi tức thì 1 bước để phục vụ thao tác bấm liên tục.
 
 ---
 
 ## 3. BẢN ĐẶC TẢ CHI TIẾT Ý TƯỞNG 8 NÚT BẤM ($S_1 \rightarrow S_8$)
 
 ```
-[S1: TĂNG TỐC]  [S2: GIẢM TỐC]   [S3: SET HOME 90°]  [S4: SET GÓC 0°]
-[S5: SET GÓC 180°] [S6: DỰ PHÒNG] [S7: DỰ PHÒNG]      [S8: HỆ THỐNG MENU]
+[S1: QUAY TRÁI -5°] [S2: QUAY PHẢI +5°] [S3: SET HOME 90°]  [S4: SET GÓC 0°]
+[S5: SET GÓC 180°]  [S6: DỰ PHÒNG]      [S7: BẬT/TẮT NGUỒN] [S8: HỆ THỐNG MENU]
 ```
 
----
-
-### 🟢 Nút S1 (Page 1): Tăng Tốc Độ Hệ Thống (Speed Up)
-* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SPD  UP `**, LED 1 nhấp nháy.
-* **Nhấn lần 2 (Xác nhận):** Tăng tốc độ `currentSpeed += 10%` (Tối đa 100%), LED 7 đoạn hiển thị tĩnh **`SPD  xxx`**, 8 LED đơn sáng dạng thanh đo % (Bar graph).
-* **Log Serial:** `[PAGE 1] Xac nhan Tang toc do -> ...%`
+> 🎯 **QUY TẮC ĐIỀU KHIỂN ĐA ĐỘNG CƠ:** Mọi thao tác từ nút $S_1 \rightarrow S_5$ chỉ áp dụng cho **Động cơ đang được chọn (`selectedMotor` = 1..4)** trong Menu 8-2. Màn hình 7 đoạn hiển thị mã Motor tương ứng: **`M1  xxx`**, **`M2  xxx`**, **`M3  xxx`**, **`M4  xxx`**. 8 LED đơn sáng LED 1 $\rightarrow$ 4 tương ứng để chỉ thị Motor đang chọn.
 
 ---
 
-### 🟢 Nút S2 (Page 2): Giảm Tốc Độ Hệ Thống (Speed Down)
-* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SPD DOWN`**, LED 2 nhấp nháy.
-* **Nhấn lần 2 (Xác nhận):** Giảm tốc độ `currentSpeed -= 10%` (Tối thiểu 0%), LED 7 đoạn hiển thị tĩnh **`SPD  xxx`**, 8 LED đơn giảm số LED sáng theo %.
-* **Log Serial:** `[PAGE 2] Xac nhan Giam toc do -> ...%`
+### 🔄 Nút S1 (Page 1): Tinh Chỉnh Quay Trái $-5^\circ$ (Step Left $-5^\circ$)
+* **Trạng thái:** ✅ *Đã chốt thiết kế mới qua Brainstorming.*
+* **Cơ chế:** **1 bước tức thì (Direct Action)** — Bấm là quay ngay $5^\circ$ không chờ nhấp nháy xác nhận.
+* **Hành vi thực thi:**
+  * Giảm góc của Motor đang chọn: `motorAngles[selectedMotor - 1] -= 5` (giới hạn tối thiểu $0^\circ$).
+  * Điều khiển động cơ tương ứng: Gọi `setMotorAngle(selectedMotor, motorAngles[selectedMotor - 1])`.
+  * Dừng các tác vụ quét tự động (nếu có).
+  * LED 7 đoạn hiển thị ngay góc mới: **`Mx  xxx`** (ví dụ: `M1   85`).
+  * 8 LED đơn: Sáng LED tương ứng Motor đang chọn.
+* **Log Serial:** `[PAGE 1] Nhan S1 -> Motor %d Quay Trai -5 do | Goc: %d do`
+
+---
+
+### 🔄 Nút S2 (Page 2): Tinh Chỉnh Quay Phải $+5^\circ$ (Step Right $+5^\circ$)
+* **Trạng thái:** ✅ *Đã chốt thiết kế mới qua Brainstorming.*
+* **Cơ chế:** **1 bước tức thì (Direct Action)** — Bấm là quay ngay $5^\circ$ không chờ nhấp nháy xác nhận.
+* **Hành vi thực thi:**
+  * Tăng góc của Motor đang chọn: `motorAngles[selectedMotor - 1] += 5` (giới hạn tối đa $180^\circ$).
+  * Điều khiển động cơ tương ứng: Gọi `setMotorAngle(selectedMotor, motorAngles[selectedMotor - 1])`.
+  * Dừng các tác vụ quét tự động (nếu có).
+  * LED 7 đoạn hiển thị ngay góc mới: **`Mx  xxx`** (ví dụ: `M1   95`).
+  * 8 LED đơn: Sáng LED tương ứng Motor đang chọn.
+* **Log Serial:** `[PAGE 2] Nhan S2 -> Motor %d Quay Phai +5 do | Goc: %d do`
 
 ---
 
 ### 🎯 Nút S3 (Page 3): Về Vị Trí Gốc (Set Home – Góc 90°)
-* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SET  HOM`** (hoặc `HOME  90`), LED 4 & 5 nhấp nháy.
-* **Nhấn lần 2 (Xác nhận):** Đưa góc `currentServoAngle = 90°`, gọi `setServoAngle(90)`, dừng quét tự động. LED 7 đoạn hiển thị tĩnh **`HOME  90`**, sáng 2 LED giữa (4 & 5).
-* **Log Serial:** `[PAGE 3] Xac nhan Set Home -> 90 do`
+* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SET  HOM`**, LED 4 & 5 nhấp nháy.
+* **Nhấn lần 2 (Xác nhận):** Đưa Motor đang chọn về `motorAngles[selectedMotor - 1] = 90°`, gọi `setMotorAngle(selectedMotor, 90)`, dừng quét tự động. LED 7 đoạn hiển thị tĩnh **`Mx   90`** (hoặc `HOME  90`), sáng LED chỉ thị Motor.
+* **Log Serial:** `[PAGE 3] Xac nhan Set Home -> Motor %d: 90 do`
 
 ---
 
 ### 📐 Nút S4 (Page 4): Đưa Về Góc Cực Trái (Set Góc 0°)
-* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SET    0`** (hoặc `POS    0`), LED 1 nhấp nháy.
-* **Nhấn lần 2 (Xác nhận):** Đưa góc `currentServoAngle = 0°`, gọi `setServoAngle(0)`, dừng quét tự động. LED 7 đoạn hiển thị tĩnh **`POS    0`**, sáng duy nhất LED 1 (trái).
-* **Log Serial:** `[PAGE 4] Xac nhan Set goc -> 0 do`
+* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SET    0`**, LED 1 nhấp nháy.
+* **Nhấn lần 2 (Xác nhận):** Đưa Motor đang chọn về `motorAngles[selectedMotor - 1] = 0°`, gọi `setMotorAngle(selectedMotor, 0)`, dừng quét tự động. LED 7 đoạn hiển thị tĩnh **`Mx    0`**, sáng LED chỉ thị Motor.
+* **Log Serial:** `[PAGE 4] Xac nhan Set goc -> Motor %d: 0 do`
 
 ---
 
 ### 📐 Nút S5 (Page 5): Đưa Về Góc Cực Phải (Set Góc 180°)
-* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SET  180`** (hoặc `POS  180`), LED 8 nhấp nháy.
-* **Nhấn lần 2 (Xác nhận):** Đưa góc `currentServoAngle = 180°`, gọi `setServoAngle(180)`, dừng quét tự động. LED 7 đoạn hiển thị tĩnh **`POS  180`**, sáng duy nhất LED 8 (phải).
-* **Log Serial:** `[PAGE 5] Xac nhan Set goc -> 180 do`
+* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`SET  180`**, LED 8 nhấp nháy.
+* **Nhấn lần 2 (Xác nhận):** Đưa Motor đang chọn về `motorAngles[selectedMotor - 1] = 180°`, gọi `setMotorAngle(selectedMotor, 180)`, dừng quét tự động. LED 7 đoạn hiển thị tĩnh **`Mx  180`**, sáng LED chỉ thị Motor.
+* **Log Serial:** `[PAGE 5] Xac nhan Set goc -> Motor %d: 180 do`
 
 ---
 
-### ⏸️ Nút S6 (Page 6) & Nút S7 (Page 7): Dự Phòng (Reserved)
+### ⏸️ Nút S6 (Page 6): Dự Phòng (Reserved)
 * **Trạng thái:** ⏳ *Tạm thời để trống theo yêu cầu người dùng, sẵn sàng mở rộng tính năng mới.*
+* **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`RES    6`**, LED 6 nhấp nháy.
+* **Nhấn lần 2 (Xác nhận):** Hiển thị tĩnh **`RES    6`**, tắt 8 LED đơn.
+
+---
+
+### 🔌 Nút S7 (Page 7): Bật / Tắt Nguồn Hệ Thống (Power Standby Toggle)
+* **Trạng thái:** ✅ *Đã chốt thiết kế qua Brainstorming.*
+* **Mục đích:** Chế độ nghỉ mềm (Software Standby), tiết kiệm điện, ngắt dòng Servo tránh sinh nhiệt, tắt toàn bộ đèn hiển thị khi không sử dụng.
+* **Quy trình TẮT NGUỒN (Power OFF — 2 Bước chống bấm nhầm):**
+  * **Nhấn lần 1 (Chọn):** LED 7 đoạn nhấp nháy dòng chữ **`PWR  OFF`**, LED 7 nhấp nháy đồng bộ (300ms Sáng / 200ms Tắt).
+  * **Nhấn lần 2 (Xác nhận):** Chuyển sang trạng thái **Standby**:
+    * Tắt toàn bộ 8 LED 7 đoạn (màn hình tối đen hoàn toàn).
+    * Tắt toàn bộ 8 LED đơn.
+    * Ngắt tín hiệu xung điều khiển cả 4 Servo (`detach`), giải phóng động cơ thả lỏng tự do, không tiêu thụ dòng giữ.
+    * Khóa bàn phím: Bỏ qua toàn bộ sự kiện từ các nút S1 $\rightarrow$ S6 và S8.
+  * **Log Serial:** `[PAGE 7] Xac nhan Tat nguon -> He thong vao che do STANDBY`
+* **Quy trình BẬT NGUỒN (Power ON — 1 Bước tức thì):**
+  * **Khi đang ở Standby:** Bấm **1 lần duy nhất vào Nút S7**:
+    * Hệ thống thức dậy tức thời.
+    * Khởi tạo lại xung điều khiển 4 Servo (`attach`), khôi phục lại góc quay của từng động cơ trước khi tắt (`motorAngles[0..3]`).
+    * Màn hình hiển thị tĩnh **`PWR   ON`** (1 giây) rồi khôi phục lại màn hình trạng thái của Motor đang chọn (**`Mx  xxx`**).
+    * Mở khóa toàn bộ 8 nút bấm hoạt động bình thường.
+  * **Log Serial:** `[PAGE 7] Nhan nut S7 -> He thong DA BAT NGUON (Wakeup)`
 
 ---
 
@@ -101,7 +141,7 @@ stateDiagram-v2
 [Màn hình chính] ──(Bấm S8 2 lần)──> [MENU ROOT (8-x)]
                                          ├── 8-1: Chọn Chế độ (Mode Select: MAN/AUTO)
                                          ├── 8-2: Chọn Động cơ (Motor Select: 1 -> 4) [Khóa khi AUTO]
-                                         ├── 8-3: Nhập Thông số Xung (Pulse Input Keypad 2 Bank)
+                                         ├── 8-3: Nhập Góc Quay Trực Tiếp 0-180° (Angle Input Keypad 2 Bank)
                                          ├── 8-4: Dịch Vụ Nạp Code OTA (WiFi & OTA Service Mode)
                                          │           ├── Lần 1: Nhấp nháy "OTA-SERV"
                                          │           └── Lần 2: Xác nhận mở Menu Dịch vụ OTA
@@ -113,9 +153,19 @@ stateDiagram-v2
 
 #### Chi tiết các Menu con trong Page 8:
 * **Menu 8-1 (Mode Select):** Bấm phím 1 nhấp nháy `SEL MODE`, bấm lần 2 để vào chọn MAN (Phím 1) hoặc AUTO (Phím 2).
-* **Menu 8-2 (Motor Select):** Bấm phím 2 nhấp nháy `SEL MOTR`, bấm lần 2 để vào chọn Motor 1-4 (Bị khóa cảnh báo `LOCK-AUT` nếu đang ở Auto). Phím 8 về Menu Root.
-* **Menu 8-3 (Pulse Keypad):** Bấm phím 3 nhấp nháy `INPUT-P `, bấm lần 2 mở Bàn phím số ảo 2 Bank (Bank 1: 0-4, Bank 2: 5-9, Phím 6/8 chuyển Bank, Phím 7 Xóa, Phím 8 OK).
-* **Menu 8-4 (OTA Service):** Bấm phím 4 nhấp nháy `OTA-SERV`, bấm lần 2 vào Menu Dịch vụ OTA (Phím 1 Bật `OTA-ON `, Phím 2 Tắt `OTA-OFF`, Phím 8 về Root). Khi có nạp code: LED 7 đoạn hiển thị `OTA 045%`, 8 LED đơn báo thanh đo %. Khi hoàn tất: `OTA   OK` và tự động Reset ESP32-S3.
+* **Menu 8-2 (Motor Select):** 
+  * Bấm phím 2 nhấp nháy `SEL MOTR`, bấm lần 2 để vào Menu chọn Motor.
+  * Khóa liên động: Nếu đang ở chế độ AUTO $\rightarrow$ Báo lỗi **`LOCK-AUT`** và không cho vào.
+  * Trong Menu 8-2: Phím 1 chọn Motor 1 (`MTR 1 OK`), Phím 2 chọn Motor 2 (`MTR 2 OK`), Phím 3 chọn Motor 3 (`MTR 3 OK`), Phím 4 chọn Motor 4 (`MTR 4 OK`). Phím 8 quay lại Menu Root.
+  * Sau khi chọn, thoát về Màn hình chính sẽ hiển thị **`Mx  xxx`** (ví dụ `M2  180`) và sáng LED tương ứng để người dùng điều khiển riêng Motor đó.
+* **Menu 8-3 (Angle Input Keypad $0^\circ \rightarrow 180^\circ$):** 
+  * Bấm phím 3 nhấp nháy `INPUT-P ` (hoặc `SET  ANG`), bấm lần 2 mở Bàn phím số ảo nhập góc 2 Bank.
+  * **Tầng phím 1 (Bank 1 — Nhập số 0-4):** Tiền tố **`A1   xxx`**. Phím 1-5 = `0, 1, 2, 3, 4`. Phím 6 = Chuyển Bank 2. Phím 7 = Xóa lùi. Phím 8 = OK.
+  * **Tầng phím 2 (Bank 2 — Nhập số 5-9):** Tiền tố **`A2   xxx`**. Phím 1-5 = `5, 6, 7, 8, 9`. Phím 6 = Chuyển Bank 1. Phím 7 = Xóa lùi. Phím 8 = OK.
+  * **Quy tắc Kiểm tra & Thực thi:**
+    * Nếu $0 \le \text{Góc} \le 180$: Cập nhật góc Motor đang chọn `motorAngles[selectedMotor - 1] = val`, điều khiển quay ngay, báo xác nhận **`SET  xxx`** (1s) rồi về Menu Root.
+    * Nếu $\text{Góc} > 180$: Báo lỗi cảnh báo **`ERR  180`** (1s) và tự động xóa rỗng bộ đệm để người dùng nhập lại.
+* **Menu 8-4 (OTA Service):** Bấm phím 4 nhấp nháy `OTA-SERV`, bấm lần 2 vào Menu Dịch vụ OTA (Phím 1 Bật `OTA-REDY`, Phím 2 Tắt `OTA-OFF `, Phím 8 về Root). Khi có nạp code: LED 7 đoạn hiển thị `OTA 045%`, 8 LED đơn báo thanh đo %. Khi hoàn tất: `OTA   OK` và tự động Reset ESP32-S3.
 * **Menu 8-8 (Exit Menu):** Bấm phím 8 nhấp nháy `EXIT-MNU`, bấm lần 2 thoát toàn bộ Menu về Màn hình chính.
 
 ---
@@ -124,14 +174,15 @@ stateDiagram-v2
 
 | Nút | Tên chức năng | Trạng thái | Hiển thị Nhấn lần 1 (Nhấp nháy) | Hành vi Nhấn lần 2 (Thực thi & Hiển thị tĩnh) |
 | :---: | :--- | :---: | :--- | :--- |
-| **S1** | **Tăng tốc độ** | ✅ Đã chốt | Nhấp nháy **`SPD  UP `** | `currentSpeed += 10%`, hiển thị tĩnh `SPD  xxx` |
-| **S2** | **Giảm tốc độ** | ✅ Đã chốt | Nhấp nháy **`SPD DOWN`** | `currentSpeed -= 10%`, hiển thị tĩnh `SPD  xxx` |
-| **S3** | **Set Home 90°** | ✅ Đã chốt | Nhấp nháy **`SET  HOM`** | Đưa về $90^\circ$, hiển thị tĩnh `HOME  90`, sáng LED 4 & 5 |
-| **S4** | **Set Góc 0°** | ✅ Đã chốt | Nhấp nháy **`SET    0`** | Đưa về $0^\circ$, hiển thị tĩnh `POS    0`, sáng LED 1 |
-| **S5** | **Set Góc 180°** | ✅ Đã chốt | Nhấp nháy **`SET  180`** | Đưa về $180^\circ$, hiển thị tĩnh `POS  180`, sáng LED 8 |
-| **S6** | **Dự phòng** | ⏳ Để trống | Nhấp nháy `PAGE   6` | Chờ cập nhật logic sau |
-| **S7** | **Dự phòng** | ⏳ Để trống | Nhấp nháy `PAGE   7` | Chờ cập nhật logic sau |
-| **S8** | **Hệ Thống Menu** | ✅ Đã chốt | Nhấp nháy **`MENU-ROT`** | Vào Menu Root `SEL  1-8` (8-1: Mode, 8-2: Motor, 8-3: Keypad, 8-4: OTA, 8-8: Exit) |
+| **S1** | **Quay Trái $-5^\circ$** | ✅ Đã chốt | *Không nhấp nháy (1 bước)* | **Bấm là quay ngay:** `motorAngles[selected-1] -= 5°`, hiển thị tĩnh `Mx  xxx`, sáng LED Motor. |
+| **S2** | **Quay Phải $+5^\circ$** | ✅ Đã chốt | *Không nhấp nháy (1 bước)* | **Bấm là quay ngay:** `motorAngles[selected-1] += 5°`, hiển thị tĩnh `Mx  xxx`, sáng LED Motor. |
+| **S3** | **Set Home 90°** | ✅ Đã chốt | Nhấp nháy **`SET  HOM`** | Đưa Motor đang chọn về $90^\circ$, hiển thị tĩnh `Mx   90`, sáng LED Motor |
+| **S4** | **Set Góc 0°** | ✅ Đã chốt | Nhấp nháy **`SET    0`** | Đưa Motor đang chọn về $0^\circ$, hiển thị tĩnh `Mx    0`, sáng LED Motor |
+| **S5** | **Set Góc 180°** | ✅ Đã chốt | Nhấp nháy **`SET  180`** | Đưa Motor đang chọn về $180^\circ$, hiển thị tĩnh `Mx  180`, sáng LED Motor |
+| **S6** | **Dự phòng** | ⏳ Để trống | Nhấp nháy **`RES    6`** | Hiển thị tĩnh `RES    6`, chờ gán logic sau |
+| **S7** | **Bật / Tắt Nguồn** | ✅ Đã chốt | Nhấp nháy **`PWR  OFF`** (khi ON) / Tối màn hình (khi OFF) | **Tắt (2 bước):** Màn hình tối đen, tắt 8 LED, ngắt 4 Servo (`detach`), khóa phím S1-S6/S8.<br>**Bật (1 lần S7):** Thức dậy tức thì, cấp lại xung 4 Servo (`attach`), khôi phục góc cũ & hiển thị tĩnh `Mx  xxx`. |
+| **S8** | **Hệ Thống Menu** | ✅ Đã chốt | Nhấp nháy **`MENU-ROT`** | Vào Menu Root `SEL  1-8` (8-1: Mode, 8-2: Motor 1-4, 8-3: Nhập Góc 0-180, 8-4: OTA, 8-8: Exit) |
+
 
 ---
 

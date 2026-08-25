@@ -42,8 +42,10 @@ void otaManager_start() {
         const char* type = (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem";
         Serial.printf("[OTA] Bat dau nap firmware: %s\n", type);
 
-        // Đảm bảo an toàn phần cứng: Đưa Servo về góc cân bằng 90 độ
-        setServoAngle(90);
+        // Đảm bảo an toàn phần cứng: Đưa cả 4 Servo về góc cân bằng 90 độ
+        for (uint8_t i = 1; i <= 4; i++) {
+            setMotorAngle(i, 90);
+        }
         tm.displayText("OTA-STRT");
     });
 

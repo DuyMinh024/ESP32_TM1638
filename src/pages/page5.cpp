@@ -10,19 +10,20 @@ void page5_execute() {
     page6_stop();
     page7_stop();
 
-    // Đưa Servo về vị trí cực phải 180 độ
-    currentServoAngle = 180;
-    setServoAngle(currentServoAngle);
+    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+    setMotorAngle(mIdx, 180);
 
     // Log xác nhận ra Serial Monitor
-    Serial.println("[PAGE 5] Nhan nut S5 -> Set goc: 180 do");
+    Serial.printf("[PAGE 5] Xac nhan Set goc -> Motor %d: 180 do\n", mIdx);
 
-    // Hiển thị 7 đoạn: POS  180
-    updateDisplay("POS ", 180);
+    // Hiển thị 7 đoạn: Mx  180
+    char prefix[5];
+    snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+    updateDisplay(prefix, 180);
 
-    // Bật duy nhất LED 8 (ngoài cùng bên phải)
+    // Sáng LED đơn chỉ thị Motor đang chọn (LED 1..4)
     for (uint8_t k = 0; k < 8; k++) {
-        tm.setLED(k, (k == 7) ? 1 : 0);
+        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
     }
 }
 

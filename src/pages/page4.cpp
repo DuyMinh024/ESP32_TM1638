@@ -10,19 +10,20 @@ void page4_execute() {
     page6_stop();
     page7_stop();
 
-    // Đưa Servo về vị trí cực trái 0 độ
-    currentServoAngle = 0;
-    setServoAngle(currentServoAngle);
+    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+    setMotorAngle(mIdx, 0);
 
     // Log xác nhận ra Serial Monitor
-    Serial.println("[PAGE 4] Nhan nut S4 -> Set goc: 0 do");
+    Serial.printf("[PAGE 4] Xac nhan Set goc -> Motor %d: 0 do\n", mIdx);
 
-    // Hiển thị 7 đoạn: POS    0
-    updateDisplay("POS ", 0);
+    // Hiển thị 7 đoạn: Mx    0
+    char prefix[5];
+    snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+    updateDisplay(prefix, 0);
 
-    // Bật duy nhất LED 1 (ngoài cùng bên trái)
+    // Sáng LED đơn chỉ thị Motor đang chọn (LED 1..4)
     for (uint8_t k = 0; k < 8; k++) {
-        tm.setLED(k, (k == 0) ? 1 : 0);
+        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
     }
 }
 

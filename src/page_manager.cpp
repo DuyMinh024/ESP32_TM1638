@@ -10,13 +10,13 @@ static bool blinkOn = true;
 // Các chuỗi hiển thị nhấp nháy khi Chọn phím (Lần 1)
 static const char* blinkTexts[9] = {
     "",
-    "SPD  UP ",  // S1: Tăng tốc
-    "SPD DOWN",  // S2: Giảm tốc
+    "STEP -5 ",  // S1: Quay Trái -5° (Trực tiếp 1 bước)
+    "STEP +5 ",  // S2: Quay Phải +5° (Trực tiếp 1 bước)
     "SET  HOM",  // S3: Set Home 90°
     "SET    0",  // S4: Set Góc 0°
     "SET  180",  // S5: Set Góc 180°
     "RES    6",  // S6: Dự phòng
-    "RES    7",  // S7: Dự phòng
+    "PWR  OFF",  // S7: Bật / Tắt Nguồn
     "MENU-ROT"   // S8: Menu System
 };
 
@@ -56,29 +56,49 @@ void pageManager_init() {
 static void restoreStaticDisplay() {
     pendingButton = 0;
     setBlinkLEDs(0, false);
-    if (currentPage == 1 || currentPage == 2) {
-        updateDisplay("SPD ", currentSpeed);
-    } else if (currentPage == 3) {
-        tm.displayText("HOME  90");
+    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+    if (currentPage == 3) {
+        char buf[9];
+        snprintf(buf, sizeof(buf), "M%d   90", mIdx);
+        tm.displayText(buf);
     } else {
-        updateDisplay("POS ", currentServoAngle);
+        char prefix[5];
+        snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+        updateDisplay(prefix, motorAngles[mIdx - 1]);
+    }
+    for (uint8_t k = 0; k < 8; k++) {
+        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
     }
 }
 
 void pageManager_handleButton(uint8_t buttonIndex) {
+    // 0. Nếu hệ thống đang ở chế độ STANDBY (Tắt nguồn mềm)
+    if (page7_isStandby()) {
+        if (buttonIndex == 7) {
+            // Nút S7: Bật nguồn lại tức thì (Wakeup 1 bước)
+            page7_wakeup();
+        }
+        // Các nút S1 -> S6, S8 bị khóa khi ở Standby -> Bỏ qua
+        return;
+    }
+
     if (page8_isMenuMode()) {
         // Đang trong chế độ Menu -> Hủy nhấp nháy Màn hình chính và chuyển hướng phím sang Menu
         pendingButton = 0;
         page8_handleKey(buttonIndex);
     } else {
-        if (pendingButton == buttonIndex) {
-            // LẦN NHẤN 2 (CONFIRM): Xác nhận thực thi chức năng!
+        if (buttonIndex == 1 || buttonIndex == 2) {
+            // TÁC VỤ 1 BƯỚC TỨC THÌ (DIRECT ACTION cho S1 & S2: Quay Trái -5° / Quay Phải +5°)
+            pendingButton = 0;
+            currentPage = buttonIndex;
+            if (buttonIndex == 1) page1_execute();
+            else page2_execute();
+        } else if (pendingButton == buttonIndex) {
+            // LẦN NHẤN 2 (CONFIRM cho S3->S8): Xác nhận thực thi chức năng!
             pendingButton = 0;
             currentPage = buttonIndex;
 
             switch (buttonIndex) {
-                case 1: page1_execute(); break;
-                case 2: page2_execute(); break;
                 case 3: page3_execute(); break;
                 case 4: page4_execute(); break;
                 case 5: page5_execute(); break;
@@ -88,7 +108,7 @@ void pageManager_handleButton(uint8_t buttonIndex) {
                 default: break;
             }
         } else {
-            // LẦN NHẤN 1 (SELECT) HOẶC ĐỔI NÚT KHÁC: Kích hoạt nhấp nháy 2 bước!
+            // LẦN NHẤN 1 (SELECT cho S3->S8): Kích hoạt nhấp nháy 2 bước!
             pendingButton = buttonIndex;
             pendingStartTime = millis();
             blinkOn = true;
@@ -104,6 +124,12 @@ void pageManager_handleButton(uint8_t buttonIndex) {
 }
 
 void pageManager_loop() {
+    // 0. Nếu đang ở Standby, chỉ xử lý vòng lặp của Page 7 (xử lý wakeup timer)
+    if (page7_isStandby()) {
+        page7_loop();
+        return;
+    }
+
     // 1. Quản lý nhấp nháy 2 bước ở Màn hình chính (Chống bấm nhầm)
     if (!page8_isMenuMode() && pendingButton > 0) {
         unsigned long now = millis();

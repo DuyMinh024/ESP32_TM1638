@@ -1,4 +1,5 @@
 #include "pages/page7.h"
+#include "ota_manager.h"
 
 static bool isStandby = false;
 static bool isWakingUp = false;
@@ -29,10 +30,15 @@ void page7_execute() {
         servos[i].detach();
     }
 
-    // 2. Tắt toàn bộ 8 LED 7 đoạn (màn hình tối đen hoàn toàn)
+    // 2. F3: Tắt dịch vụ Wi-Fi AP và OTA khi vào Standby để tiết kiệm năng lượng tối đa
+    if (otaManager_isServiceActive()) {
+        otaManager_stop();
+    }
+
+    // 3. Tắt toàn bộ 8 LED 7 đoạn (màn hình tối đen hoàn toàn)
     tm.displayText("        ");
 
-    // 3. Tắt toàn bộ 8 LED đơn
+    // 4. Tắt toàn bộ 8 LED đơn
     for (uint8_t k = 0; k < 8; k++) {
         tm.setLED(k, 0);
     }

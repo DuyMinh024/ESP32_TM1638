@@ -17,11 +17,8 @@ extern TM1638plus tm;
 extern Servo servos[4];
 extern int motorAngles[4];
 extern uint8_t currentPage;
-extern int currentSpeed; // Tốc độ toàn cục (Mặc định 50%, dải 0% - 100%)
-
 extern SystemMode currentMode;    // Chế độ hoạt động hiện tại (MODE_MAN / MODE_AUTO)
 extern uint8_t selectedMotor;    // Động cơ được chọn (1 -> 4)
-extern uint16_t customPulseUs;   // Thông số xung cài đặt (us)
 
 // Các hàm tiện ích dùng chung
 void setMotorAngle(uint8_t motorIndex, int angle);

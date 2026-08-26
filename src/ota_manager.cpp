@@ -6,10 +6,17 @@ static bool otaUploading = false;
 static bool otaEndBlinkActive = false;
 static unsigned long otaEndBlinkStart = 0;
 
+static bool otaErrorActive = false;
+static unsigned long otaErrorStart = 0;
+static uint8_t lastProgressPercent = 255;
+
 void otaManager_init() {
     otaServiceActive = false;
     otaUploading = false;
     otaEndBlinkActive = false;
+    otaErrorActive = false;
+    otaErrorStart = 0;
+    lastProgressPercent = 255;
 }
 
 bool otaManager_isServiceActive() {
@@ -25,9 +32,13 @@ void otaManager_start() {
 
     Serial.println("[OTA] Dang khoi tao Wi-Fi SoftAP...");
 
-    // Phát Wi-Fi SoftAP để nạp code không dây tiện lợi
+    // F11: Phát Wi-Fi SoftAP và kiểm tra kết quả khởi tạo
     WiFi.mode(WIFI_AP);
-    WiFi.softAP("ESP32S3_TM1638_OTA", "12345678");
+    bool apSuccess = WiFi.softAP("ESP32S3_TM1638_OTA", "12345678");
+    if (!apSuccess) {
+        Serial.println("[OTA] LOI: Khoi tao Wi-Fi SoftAP that bai!");
+        return;
+    }
 
     IPAddress apIP = WiFi.softAPIP();
     Serial.print("[OTA] SoftAP IP Address: ");
@@ -37,8 +48,12 @@ void otaManager_start() {
     ArduinoOTA.setHostname("esp32s3-tm1638");
     ArduinoOTA.setPassword("admin123");
 
+    // F1: Tắt tự động reboot mặc định để hiệu ứng nhấp nháy 8 LED 900ms chạy được
+    ArduinoOTA.setRebootOnSuccess(false);
+
     ArduinoOTA.onStart([]() {
         otaUploading = true;
+        lastProgressPercent = 255;
         const char* type = (ArduinoOTA.getCommand() == U_FLASH) ? "sketch" : "filesystem";
         Serial.printf("[OTA] Bat dau nap firmware: %s\n", type);
 
@@ -54,7 +69,7 @@ void otaManager_start() {
         Serial.println("\n[OTA] Nap Firmware thanh cong!");
         tm.displayText("OTA   OK");
 
-        // NR3-01: Kích hoạt nhấp nháy 8 LED non-blocking 900ms trước khi restart
+        // F1 / NR3-01: Kích hoạt nhấp nháy 8 LED non-blocking 900ms trước khi restart
         otaEndBlinkActive = true;
         otaEndBlinkStart = millis();
     });
@@ -62,17 +77,22 @@ void otaManager_start() {
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
         otaUploading = true;
         uint8_t percent = (progress * 100) / total;
-        Serial.printf("[OTA] Tien trinh nap: %u%%\r", percent);
 
-        // Hiển thị % trên LED 7 đoạn: OTA 045%
-        char buf[9];
-        snprintf(buf, sizeof(buf), "OTA %3u%%", percent);
-        tm.displayText(buf);
+        // F10: Chỉ cập nhật màn hình khi % thay đổi (tránh nghẽn I/O khi nhận hàng trăm packet/s)
+        if (percent != lastProgressPercent) {
+            lastProgressPercent = percent;
+            Serial.printf("[OTA] Tien trinh nap: %u%%\r", percent);
 
-        // Hiển thị Bar Graph trên 8 LED đơn
-        uint8_t activeLeds = (percent * 8) / 100;
-        for (uint8_t k = 0; k < 8; k++) {
-            tm.setLED(k, k < activeLeds ? 1 : 0);
+            // Hiển thị % trên LED 7 đoạn: OTA 045%
+            char buf[9];
+            snprintf(buf, sizeof(buf), "OTA %3u%%", percent);
+            tm.displayText(buf);
+
+            // Hiển thị Bar Graph trên 8 LED đơn
+            uint8_t activeLeds = (percent * 8) / 100;
+            for (uint8_t k = 0; k < 8; k++) {
+                tm.setLED(k, k < activeLeds ? 1 : 0);
+            }
         }
     });
 
@@ -85,7 +105,10 @@ void otaManager_start() {
         else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
         else if (error == OTA_END_ERROR) Serial.println("End Failed");
 
+        // F5: Hiển thị lỗi và kích hoạt timer tự khôi phục sau 2 giây
         tm.displayText("OTA ERR ");
+        otaErrorActive = true;
+        otaErrorStart = millis();
     });
 
     ArduinoOTA.begin();
@@ -103,11 +126,12 @@ void otaManager_stop() {
     otaServiceActive = false;
     otaUploading = false;
     otaEndBlinkActive = false;
+    otaErrorActive = false;
     Serial.println("[OTA] Da tat dich vu OTA va ngat Wi-Fi.");
 }
 
 void otaManager_loop() {
-    // NR4-05: Đặt kiểm tra nhấp nháy LED khi nạp xong lên đầu
+    // 1. F1: Hiệu ứng nhấp nháy LED khi nạp xong thành công trước khi restart
     if (otaEndBlinkActive) {
         unsigned long elapsed = millis() - otaEndBlinkStart;
         if (elapsed < 900) {
@@ -122,6 +146,19 @@ void otaManager_loop() {
         return;
     }
 
+    // 2. F5: Tự động khôi phục hiển thị sau khi gặp lỗi OTA (sau 2 giây)
+    if (otaErrorActive) {
+        if (millis() - otaErrorStart >= 2000) {
+            otaErrorActive = false;
+            if (otaServiceActive) {
+                tm.displayText("OTA-REDY");
+            } else {
+                tm.displayText("OTA-OFF ");
+            }
+        }
+    }
+
+    // 3. Xử lý gói tin OTA
     if (otaServiceActive) {
         ArduinoOTA.handle();
     }

@@ -57,15 +57,9 @@ static void restoreStaticDisplay() {
     pendingButton = 0;
     setBlinkLEDs(0, false);
     uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
-    if (currentPage == 3) {
-        char buf[9];
-        snprintf(buf, sizeof(buf), "M%d   90", mIdx);
-        tm.displayText(buf);
-    } else {
-        char prefix[5];
-        snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
-        updateDisplay(prefix, motorAngles[mIdx - 1]);
-    }
+    char prefix[5];
+    snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+    updateDisplay(prefix, motorAngles[mIdx - 1]);
     for (uint8_t k = 0; k < 8; k++) {
         tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
     }
@@ -87,6 +81,15 @@ void pageManager_handleButton(uint8_t buttonIndex) {
         pendingButton = 0;
         page8_handleKey(buttonIndex);
     } else {
+        // F7: Khóa các phím điều khiển thủ công S1-S5 khi đang ở chế độ AUTO
+        if (currentMode == MODE_AUTO && buttonIndex >= 1 && buttonIndex <= 5) {
+            Serial.println("[SYSTEM] He thong dang o che do AUTO -> Khoa cac phim S1-S5 (LOCK-AUT)");
+            tm.displayText("LOCK-AUT");
+            pendingButton = 0;
+            pendingStartTime = millis(); // Tạm dùng timer để khôi phục hiển thị sau 1s
+            return;
+        }
+
         if (buttonIndex == 1 || buttonIndex == 2) {
             // TÁC VỤ 1 BƯỚC TỨC THÌ (DIRECT ACTION cho S1 & S2: Quay Trái -5° / Quay Phải +5°)
             pendingButton = 0;
@@ -118,10 +121,13 @@ void pageManager_handleButton(uint8_t buttonIndex) {
 
             // Bật nhấp nháy LED đơn chỉ thị
             setBlinkLEDs(buttonIndex, true);
-            tm.displayText((char*)blinkTexts[buttonIndex]);
+            tm.displayText(blinkTexts[buttonIndex]);
         }
     }
 }
+
+static unsigned long lastAutoStepTime = 0;
+static int autoSweepDir = 1;
 
 void pageManager_loop() {
     // 0. Nếu đang ở Standby, chỉ xử lý vòng lặp của Page 7 (xử lý wakeup timer)
@@ -146,7 +152,7 @@ void pageManager_loop() {
             if (currentBlinkState != blinkOn) {
                 blinkOn = currentBlinkState;
                 if (blinkOn) {
-                    tm.displayText((char*)blinkTexts[pendingButton]);
+                    tm.displayText(blinkTexts[pendingButton]);
                     setBlinkLEDs(pendingButton, true);
                 } else {
                     tm.displayText("        ");
@@ -156,7 +162,31 @@ void pageManager_loop() {
         }
     }
 
-    // 2. Chạy vòng lặp cho Page đang kích hoạt
+    // 2. F7: Chế độ Tự Động (MODE_AUTO) — Quét góc tự động tuần hoàn cho Motor đang chọn
+    if (currentMode == MODE_AUTO && !page8_isMenuMode() && pendingButton == 0) {
+        unsigned long now = millis();
+        if (now - lastAutoStepTime >= 35) { // Cập nhật bước góc mỗi 35ms
+            lastAutoStepTime = now;
+            uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+            int nextAngle = motorAngles[mIdx - 1] + (autoSweepDir * 2);
+            if (nextAngle >= 160) {
+                nextAngle = 160;
+                autoSweepDir = -1;
+            } else if (nextAngle <= 20) {
+                nextAngle = 20;
+                autoSweepDir = 1;
+            }
+            setMotorAngle(mIdx, nextAngle);
+            char prefix[5];
+            snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+            updateDisplay(prefix, nextAngle);
+            for (uint8_t k = 0; k < 8; k++) {
+                tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
+            }
+        }
+    }
+
+    // 3. Chạy vòng lặp cho Page đang kích hoạt
     switch (currentPage) {
         case 1: page1_loop(); break;
         case 2: page2_loop(); break;

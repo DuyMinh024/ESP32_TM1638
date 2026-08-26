@@ -12,14 +12,16 @@ TM1638plus tm(TM_STB_PIN, TM_CLK_PIN, TM_DIO_PIN, true);
 Servo servos[4];
 
 int motorAngles[4] = {90, 90, 90, 90}; // Góc mặc định 90 độ cho 4 Motor
-int currentSpeed = 50;                  // Tốc độ mặc định ban đầu 50%
 SystemMode currentMode = MODE_MAN;     // Mặc định chế độ Manual
 uint8_t selectedMotor = 1;             // Động cơ chọn mặc định 1
-uint16_t customPulseUs = 1500;         // Thông số xung mặc định 1500us
 
-static uint8_t lastButtonState = 0;
-static unsigned long lastButtonReadTime = 0;
-static const unsigned long DEBOUNCE_MS = 150;
+// F2 + F4 + F10: Bộ lọc khử rung trạng thái ổn định & Bắt cạnh tích cực khi nhấn
+static uint8_t stableButtonState = 0;
+static uint8_t lastDebounceState = 0;
+static unsigned long lastDebounceTime = 0;
+static unsigned long lastScanTime = 0;
+static const unsigned long SCAN_INTERVAL_MS = 15;     // Quét phím định kỳ 15ms (F10)
+static const unsigned long DEBOUNCE_STABLE_MS = 30;   // Trạng thái tiếp điểm phải ổn định >= 30ms (F2)
 
 void setup() {
   Serial.begin(115200);
@@ -42,7 +44,10 @@ void setup() {
   const uint8_t servoPins[4] = {SERVO1_PIN, SERVO2_PIN, SERVO3_PIN, SERVO4_PIN};
   for (uint8_t i = 0; i < 4; i++) {
     servos[i].setPeriodHertz(50);
-    servos[i].attach(servoPins[i], 500, 2400);
+    int attachResult = servos[i].attach(servoPins[i], 500, 2400);
+    if (attachResult < 0) {
+      Serial.printf("[SERVO] LOI: Khong the attach Servo %d tai GPIO %d\n", i + 1, servoPins[i]);
+    }
     setMotorAngle(i + 1, 90);
   }
 
@@ -63,30 +68,42 @@ void loop() {
   // 0. Chạy vòng lặp dịch vụ nạp OTA
   otaManager_loop();
 
-  // 1. Đọc trạng thái 8 nút bấm (Non-blocking debounce 150ms)
+  // 1. F2 + F4 + F10: Đọc và khử rung phím định kỳ 15ms
   unsigned long now = millis();
-  if (!otaManager_isUploading() && (now - lastButtonReadTime >= DEBOUNCE_MS)) {
-    uint8_t buttons = tm.readButtons();
+  if (!otaManager_isUploading() && (now - lastScanTime >= SCAN_INTERVAL_MS)) {
+    lastScanTime = now;
+    uint8_t rawButtons = tm.readButtons();
 
-    // 2. Bắt sự kiện khi nhấn nút mới
-    if (buttons != 0 && buttons != lastButtonState) {
-      lastButtonReadTime = now;
+    // Reset bộ đếm ổn định nếu phát hiện thay đổi trạng thái chân phím
+    if (rawButtons != lastDebounceState) {
+      lastDebounceState = rawButtons;
+      lastDebounceTime = now;
+    }
 
-      for (uint8_t i = 0; i < 8; i++) {
-        if (buttons & (1 << i)) {
-          // Tắt các LED đơn cũ trước khi bật LED mới
-          for (uint8_t k = 0; k < 8; k++) tm.setLED(k, 0);
+    // Xác nhận trạng thái ổn định khi duy trì liên tục >= DEBOUNCE_STABLE_MS
+    if ((now - lastDebounceTime) >= DEBOUNCE_STABLE_MS) {
+      if (rawButtons != stableButtonState) {
+        // F4: Bắt cạnh tích cực khi nhấn mới (Rising Edge Detection)
+        uint8_t newlyPressed = rawButtons & ~stableButtonState;
+        stableButtonState = rawButtons;
 
-          // Kích hoạt Page tương ứng (1 -> 8)
-          pageManager_handleButton(i + 1);
-          break; // Chỉ xử lý phím đầu tiên phát hiện được
+        if (newlyPressed != 0) {
+          for (uint8_t i = 0; i < 8; i++) {
+            if (newlyPressed & (1 << i)) {
+              // Tắt các LED đơn cũ trước khi bật LED mới
+              for (uint8_t k = 0; k < 8; k++) tm.setLED(k, 0);
+
+              // Kích hoạt Page tương ứng (1 -> 8)
+              pageManager_handleButton(i + 1);
+              break; // Chỉ xử lý phím đầu tiên phát hiện được
+            }
+          }
         }
       }
     }
-    lastButtonState = buttons;
   }
 
-  // 3. Chạy vòng lặp nền cho Page đang hoạt động (Nội dung hiển thị sẽ không đè lên khi đang nạp OTA)
+  // 3. Chạy vòng lặp nền cho Page đang hoạt động
   if (!otaManager_isUploading()) {
     pageManager_loop();
   }

@@ -1,15 +1,9 @@
 #include "pages/page5.h"
-#include "pages/page6.h"
-#include "pages/page7.h"
 
 void page5_init() {
 }
 
 void page5_execute() {
-    // Dừng các chế độ chuyển động tự động (nếu có)
-    page6_stop();
-    page7_stop();
-
     uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
     setMotorAngle(mIdx, 180);
 

@@ -8,7 +8,7 @@ enum MenuState {
     MENU_STATE_ROOT,          // 8-x: Menu Root
     MENU_STATE_MODE_SELECT,   // 8-1: Chọn chế độ (MAN/AUTO)
     MENU_STATE_MOTOR_SELECT,  // 8-2: Chọn động cơ (1->4)
-    MENU_STATE_PULSE_KEYPAD,  // 8-3: Bàn phím nhập xung
+    MENU_STATE_ANGLE_KEYPAD,  // 8-3: Bàn phím số ảo nhập góc 0-180°
     MENU_STATE_OTA_SERVICE,   // 8-4: Dịch vụ Nạp Code OTA
     MENU_STATE_FEEDBACK       // Phản hồi tạm thời (non-blocking 1s)
 };
@@ -20,8 +20,8 @@ enum KeypadBank {
 
 static MenuState menuState = MENU_STATE_NONE;
 static KeypadBank keypadBank = KEYPAD_BANK_1;
-static char pulseBuffer[7] = "";
-static uint8_t pulseBufferLen = 0;
+static char angleBuffer[4] = "";
+static uint8_t angleBufferLen = 0;
 
 static uint8_t pendingMenuKey = 0;
 static unsigned long pendingMenuKeyTime = 0;
@@ -36,7 +36,7 @@ static const char* menuBlinkTexts[9] = {
     "",
     "SEL MODE", // Phím 1: Select Mode
     "SEL MOTR", // Phím 2: Select Motor
-    "INPUT-P ", // Phím 3: Input Pulse
+    "SET  ANG", // Phím 3: Set Angle 0-180°
     "OTA-SERV", // Phím 4: OTA Service Mode
     "", "", "",
     "EXIT-MNU"  // Phím 8: Exit Menu
@@ -53,10 +53,10 @@ static void showFeedback(const char* text) {
 static void renderKeypadDisplay() {
     char buf[9];
     const char* bankPrefix = (keypadBank == KEYPAD_BANK_1) ? "A1" : "A2";
-    if (pulseBufferLen == 0) {
+    if (angleBufferLen == 0) {
         snprintf(buf, sizeof(buf), "%-2s      ", bankPrefix);
     } else {
-        snprintf(buf, sizeof(buf), "%-2s%6s", bankPrefix, pulseBuffer);
+        snprintf(buf, sizeof(buf), "%-2s%6s", bankPrefix, angleBuffer);
     }
     tm.displayText(buf);
 }
@@ -64,8 +64,8 @@ static void renderKeypadDisplay() {
 void page8_init() {
     menuState = MENU_STATE_NONE;
     keypadBank = KEYPAD_BANK_1;
-    pulseBuffer[0] = '\0';
-    pulseBufferLen = 0;
+    angleBuffer[0] = '\0';
+    angleBufferLen = 0;
     pendingMenuKey = 0;
     subMenuStartTime = 0;
     prevMenuState = MENU_STATE_ROOT;
@@ -76,9 +76,6 @@ bool page8_isMenuMode() {
 }
 
 void page8_execute() {
-    page6_stop();
-    page7_stop();
-
     menuState = MENU_STATE_ROOT;
     pendingMenuKey = 0;
     subMenuStartTime = millis();
@@ -120,11 +117,11 @@ void page8_handleKey(uint8_t keyIndex) {
                         }
                     }
                 } else if (keyIndex == 3) {
-                    menuState = MENU_STATE_PULSE_KEYPAD;
+                    menuState = MENU_STATE_ANGLE_KEYPAD;
                     keypadBank = KEYPAD_BANK_1;
-                    pulseBuffer[0] = '\0';
-                    pulseBufferLen = 0;
-                    Serial.println("[PAGE 8-3] Xac nhan vao Pulse Keypad (Bank 1)");
+                    angleBuffer[0] = '\0';
+                    angleBufferLen = 0;
+                    Serial.println("[PAGE 8-3] Xac nhan vao Bàn phím nhập góc 0-180 (Bank 1: 0-4)");
                     renderKeypadDisplay();
                 } else if (keyIndex == 4) {
                     // 8-4: Vào Dịch vụ Nạp Code OTA
@@ -154,7 +151,7 @@ void page8_handleKey(uint8_t keyIndex) {
 
                 Serial.printf("[PAGE 8] Chon Sub-menu %d (%s) -> Nhan lai phim %d trong 5s de Xac nhan\n",
                               keyIndex, menuBlinkTexts[keyIndex], keyIndex);
-                tm.displayText((char*)menuBlinkTexts[keyIndex]);
+                tm.displayText(menuBlinkTexts[keyIndex]);
             }
         }
     } else if (menuState == MENU_STATE_MODE_SELECT) {
@@ -188,82 +185,43 @@ void page8_handleKey(uint8_t keyIndex) {
                 tm.setLED(k, 0);
             }
         }
-    } else if (menuState == MENU_STATE_PULSE_KEYPAD) {
+    } else if (menuState == MENU_STATE_ANGLE_KEYPAD) {
+        // F8 + F9: Gộp logic xử lý Bàn phím số ảo 2 Bank gọn gàng và tránh lặp code
         subMenuStartTime = millis();
-        if (keypadBank == KEYPAD_BANK_1) {
-            if (keyIndex >= 1 && keyIndex <= 5) {
-                char digit = '0' + (keyIndex - 1);
-                if (pulseBufferLen < 3) {
-                    pulseBuffer[pulseBufferLen++] = digit;
-                    pulseBuffer[pulseBufferLen] = '\0';
-                }
-                renderKeypadDisplay();
-            } else if (keyIndex == 6) {
-                keypadBank = KEYPAD_BANK_2;
-                Serial.println("[PAGE 8-3] Chuyen sang Trang phim 2 (Bank 2)");
-                renderKeypadDisplay();
-            } else if (keyIndex == 7) {
-                if (pulseBufferLen > 0) {
-                    pulseBufferLen--;
-                    pulseBuffer[pulseBufferLen] = '\0';
-                }
-                renderKeypadDisplay();
-            } else if (keyIndex == 8) {
-                if (pulseBufferLen > 0) {
-                    long val = atol(pulseBuffer);
-                    if (val >= 0 && val <= 180) {
-                        uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
-                        setMotorAngle(mIdx, (int)val);
-                        Serial.printf("[PAGE 8-3] Xac nhan goc quay Motor %d: %ld do\n", mIdx, val);
-                        char setBuf[9];
-                        snprintf(setBuf, sizeof(setBuf), "SET  %3ld", val);
-                        pulseBuffer[0] = '\0';
-                        pulseBufferLen = 0;
-                        showFeedback(setBuf);
-                    } else {
-                        Serial.printf("[PAGE 8-3] Goc nhap khong hop le (%ld > 180) -> Canh bao ERR 180\n", val);
-                        pulseBuffer[0] = '\0';
-                        pulseBufferLen = 0;
-                        showFeedback("ERR  180");
-                    }
-                }
+        if (keyIndex >= 1 && keyIndex <= 5) {
+            char digit = (keypadBank == KEYPAD_BANK_1 ? '0' : '5') + (keyIndex - 1);
+            if (angleBufferLen < 3) {
+                angleBuffer[angleBufferLen++] = digit;
+                angleBuffer[angleBufferLen] = '\0';
             }
-        } else {
-            if (keyIndex >= 1 && keyIndex <= 5) {
-                char digit = '5' + (keyIndex - 1);
-                if (pulseBufferLen < 3) {
-                    pulseBuffer[pulseBufferLen++] = digit;
-                    pulseBuffer[pulseBufferLen] = '\0';
-                }
-                renderKeypadDisplay();
-            } else if (keyIndex == 6) {
-                keypadBank = KEYPAD_BANK_1;
-                Serial.println("[PAGE 8-3] Quay ve Trang phim 1 (Bank 1)");
-                renderKeypadDisplay();
-            } else if (keyIndex == 7) {
-                if (pulseBufferLen > 0) {
-                    pulseBufferLen--;
-                    pulseBuffer[pulseBufferLen] = '\0';
-                }
-                renderKeypadDisplay();
-            } else if (keyIndex == 8) {
-                if (pulseBufferLen > 0) {
-                    long val = atol(pulseBuffer);
-                    if (val >= 0 && val <= 180) {
-                        uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
-                        setMotorAngle(mIdx, (int)val);
-                        Serial.printf("[PAGE 8-3 Bank 2] Xac nhan goc quay Motor %d: %ld do\n", mIdx, val);
-                        char setBuf[9];
-                        snprintf(setBuf, sizeof(setBuf), "SET  %3ld", val);
-                        pulseBuffer[0] = '\0';
-                        pulseBufferLen = 0;
-                        showFeedback(setBuf);
-                    } else {
-                        Serial.printf("[PAGE 8-3 Bank 2] Goc nhap khong hop le (%ld > 180) -> Canh bao ERR 180\n", val);
-                        pulseBuffer[0] = '\0';
-                        pulseBufferLen = 0;
-                        showFeedback("ERR  180");
-                    }
+            renderKeypadDisplay();
+        } else if (keyIndex == 6) {
+            keypadBank = (keypadBank == KEYPAD_BANK_1) ? KEYPAD_BANK_2 : KEYPAD_BANK_1;
+            Serial.printf("[PAGE 8-3] Chuyen sang Trang phim %d (Bank %d)\n", keypadBank, keypadBank);
+            renderKeypadDisplay();
+        } else if (keyIndex == 7) {
+            if (angleBufferLen > 0) {
+                angleBufferLen--;
+                angleBuffer[angleBufferLen] = '\0';
+            }
+            renderKeypadDisplay();
+        } else if (keyIndex == 8) {
+            if (angleBufferLen > 0) {
+                long val = atol(angleBuffer);
+                if (val >= 0 && val <= 180) {
+                    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+                    setMotorAngle(mIdx, (int)val);
+                    Serial.printf("[PAGE 8-3] Xac nhan goc quay Motor %d: %ld do\n", mIdx, val);
+                    char setBuf[9];
+                    snprintf(setBuf, sizeof(setBuf), "SET  %3ld", val);
+                    angleBuffer[0] = '\0';
+                    angleBufferLen = 0;
+                    showFeedback(setBuf);
+                } else {
+                    Serial.printf("[PAGE 8-3] Goc nhap khong hop le (%ld > 180) -> Canh bao ERR 180\n", val);
+                    angleBuffer[0] = '\0';
+                    angleBufferLen = 0;
+                    showFeedback("ERR  180");
                 }
             }
         }
@@ -333,7 +291,7 @@ void page8_loop() {
             if (currentBlinkState != menuBlinkOn) {
                 menuBlinkOn = currentBlinkState;
                 if (menuBlinkOn) {
-                    tm.displayText((char*)menuBlinkTexts[pendingMenuKey]);
+                    tm.displayText(menuBlinkTexts[pendingMenuKey]);
                 } else {
                     tm.displayText("        ");
                 }

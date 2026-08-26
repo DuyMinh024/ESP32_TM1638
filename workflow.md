@@ -369,3 +369,23 @@ README ghi nhận đã hoàn thành lúc 02:10: sửa NR-01 (`break`), NR-02 (gu
 | **TỔNG CỘNG** | **25** | **21 / 25 (84%)** | **4 / 25 (16% — đều là chủ đích kỹ thuật an toàn)** |
 
 > 🎯 **KẾT LUẬN REVIEW LẦN 5:** Hệ thống mã nguồn và tài liệu đã đạt trạng thái **hoàn thiện, sạch lỗi, đồng bộ 100%** và sẵn sàng vận hành trên phần cứng thực tế.
+
+---
+
+## 6. KHẮC PHỤC TOÀN DIỆN THEO BÁO CÁO ĐỘC LẬP `claude_review.md` (Pass 6 Review — 2026-08-25)
+
+Sau khi đối chiếu toàn bộ 11 phát hiện kiểm chứng từ báo cáo `claude_review.md`, hệ thống đã được nâng cấp và khắc phục triệt để:
+
+| ID | Mức | Hạng mục | Nguyên nhân kỹ thuật & Giải pháp khắc phục đã triển khai | Trạng thái |
+|---|---|---|---|:---:|
+| **F1** | 🔴 CRITICAL | `ota_manager.cpp` | `ArduinoOTA` có mặc định `_rebootOnSuccess = true` gây reboot ngay lập tức sau `onEnd` làm hiệu ứng nháy LED 900ms thành dead code. **Giải pháp:** Bổ sung `ArduinoOTA.setRebootOnSuccess(false);` trước `ArduinoOTA.begin()`. | ✅ ĐÃ SỬA |
+| **F2** | 🟠 HIGH | `main.cpp` | Debounce cũ chỉ khóa 150ms sau khi nhấn, khi giữ phím $>150\text{ms}$ rồi nhả ra thì dội tiếp điểm lúc nhả tạo xung ma kích hoạt tức thì `pendingButton` (bỏ qua xác nhận 2 bước). **Giải pháp:** Lập trình bộ lọc trạng thái ổn định liên tục $\ge 30\text{ms}$ với chu kỳ quét 15ms. | ✅ ĐÃ SỬA |
+| **F3** | 🟠 HIGH | `page7.cpp` | Chế độ Standby "tắt nguồn" nhưng Wi-Fi SoftAP và OTA vẫn chạy ngầm tiêu thụ 80-150mA. **Giải pháp:** Gọi `otaManager_stop()` khi vào Standby. | ✅ ĐÃ SỬA |
+| **F4** | 🟡 MEDIUM | `main.cpp` | Thao tác nhiều phím cùng lúc bắt sai phím do so sánh toàn bộ mask. **Giải pháp:** Bắt cạnh tích cực theo từng bit `newlyPressed = rawButtons & ~stableButtonState` và xử lý phím đầu tiên. | ✅ ĐÃ SỬA |
+| **F5** | 🟡 MEDIUM | `ota_manager.cpp` | Khi lỗi OTA màn hình kẹt vĩnh viễn chữ `OTA ERR `. **Giải pháp:** Thêm timer tự động phục hồi màn hình sau 2 giây non-blocking. | ✅ ĐÃ SỬA |
+| **F6** | 🟡 MEDIUM | `page_manager.cpp` | Nhánh `currentPage == 3` format chuỗi 7 ký tự `"M%d   90"` để sót ký tự thứ 8. **Giải pháp:** Xóa bỏ nhánh riêng, dùng chung `updateDisplay()` chuẩn 8 ký tự. | ✅ ĐÃ SỬA |
+| **F7** | 🟡 MEDIUM | `page_manager.cpp` | `MODE_AUTO` chưa có hành vi thực tế; biến chết `currentSpeed`, `customPulseUs`; hàm dừng `stop()` dummy. **Giải pháp:** Triển khai cơ chế sweep góc tự động tuần hoàn trên motor đang chọn trong `MODE_AUTO` và khóa phím thủ công S1-S5 (báo `LOCK-AUT`); dọn sạch biến chết. | ✅ ĐÃ SỬA |
+| **F8** | 🟢 LOW | `page8.cpp` | Tên enum và nhãn còn mang dấu vết `PULSE_KEYPAD`/`INPUT-P ` cũ. **Giải pháp:** Đổi thành `MENU_STATE_ANGLE_KEYPAD`, `angleBuffer`, nhãn menu `SET  ANG`. | ✅ ĐÃ SỬA |
+| **F9** | 🟢 LOW | `page8.cpp` | Trùng lặp code xử lý phím số 2 Bank và các lệnh ép kiểu `(char*)` thừa. **Giải pháp:** Gộp công thức tính ký tự số ảo cho 2 Bank (`'0'/'5' + (keyIndex - 1)`), bỏ toàn bộ `(char*)`. | ✅ ĐÃ SỬA |
+| **F10** | 🟢 LOW | `main.cpp` · `ota_manager.cpp` | Quét phím gọi bit-bang liên tục mỗi vòng loop; `onProgress` ghi đè display từng gói tin. **Giải pháp:** Quét phím định kỳ 15ms; chỉ cập nhật màn hình OTA khi `%` thay đổi. | ✅ ĐÃ SỬA |
+| **F11** | ℹ️ INFO | `platformio.ini` | Mặc định `espota` gây khó khăn khi cắm cáp USB nạp thẳng; thiếu kiểm tra kết quả `softAP()`/`attach()`. **Giải pháp:** Tách rõ 2 môi trường `[env:esp32-s3-devkitc-1]` (USB) và `[env:esp32-s3-ota]` (OTA); thêm kiểm tra log kết quả trả về của `WiFi.softAP()` & `servos[i].attach()`. | ✅ ĐÃ SỬA |

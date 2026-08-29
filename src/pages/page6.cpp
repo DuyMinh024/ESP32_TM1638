@@ -1,13 +1,11 @@
 #include "pages/page6.h"
 
-static bool isSweeping = false;
-
 void page6_init() {
-    isSweeping = false;
+    // Khởi tạo trang dự phòng Page 6
 }
 
 void page6_stop() {
-    isSweeping = false;
+    // Dừng các tác vụ dự phòng nếu có
 }
 
 void page6_execute() {

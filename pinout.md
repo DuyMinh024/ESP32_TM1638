@@ -17,18 +17,26 @@
 
 ### 2.1. Thiết bị đang kết nối (Active Peripherals)
 
-| Thiết bị / Ngoại vi | Chân trên Module | Chân ESP32-S3 | Loại tín hiệu | Mức logic / Nguồn | Trạng thái | Ghi chú an toàn |
+| Thiết bị / Ngoại vi | Chân trên Module / IC | Chân ESP32-S3 | Loại tín hiệu | Mức logic / Nguồn | Trạng thái | Ghi chú an toàn |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | **TM1638 (LED & KEY)** | `VCC` | `5V / VIN` | Nguồn cấp | 5V DC | 🟢 Đang dùng | Cấp 5V để LED sáng nét nhất |
 | | `GND` | `GND` | Nối đất | 0V | 🟢 Đang dùng | Mass chung toàn hệ thống |
 | | `STB` | `GPIO 4` | Output | 3.3V Logic | 🟢 Đang dùng | Tín hiệu Strobe (CS) |
 | | `CLK` | `GPIO 5` | Output | 3.3V Logic | 🟢 Đang dùng | Xung nhịp Clock |
 | | `DIO` | `GPIO 6` | Bidirectional | 3.3V Logic | 🟢 Đang dùng | Dữ liệu Data 2 chiều |
-| **Servo SG90 #1 (Motor 1)** | `PWM (Cam/Vàng)`| `GPIO 7` | PWM Output | 3.3V (50Hz) | 🟢 Đang dùng | Kênh điều khiển Motor 1 ($0^\circ - 180^\circ$) |
-| **Servo SG90 #2 (Motor 2)** | `PWM (Cam/Vàng)`| `GPIO 8` | PWM Output | 3.3V (50Hz) | 🟢 Đang dùng | Kênh điều khiển Motor 2 ($0^\circ - 180^\circ$) |
-| **Servo SG90 #3 (Motor 3)** | `PWM (Cam/Vàng)`| `GPIO 9` | PWM Output | 3.3V (50Hz) | 🟢 Đang dùng | Kênh điều khiển Motor 3 ($0^\circ - 180^\circ$) |
-| **Servo SG90 #4 (Motor 4)** | `PWM (Cam/Vàng)`| `GPIO 10`| PWM Output | 3.3V (50Hz) | 🟢 Đang dùng | Kênh điều khiển Motor 4 ($0^\circ - 180^\circ$) |
-| **Nguồn Động cơ 1-4** | `VCC (Đỏ)` / `GND` | `5V / GND` | Nguồn cấp | 5V DC (> 2A) | 🟢 Đang dùng | Bắt buộc dùng nguồn 5V riêng khi chạy cả 4 Servo |
+| **IC Đệm 74HC245** | `VCC (Pin 20)` | `5V / VIN` | Nguồn IC đệm | 5V DC | 🟢 Đang dùng | Cấp 5V để chuyển mức logic lên 5V |
+| | `GND (Pin 10)` | `GND` | Mass IC đệm | 0V | 🟢 Đang dùng | Mass chung toàn hệ thống |
+| | `DIR (Pin 1)` | `5V / VIN` | Chiều truyền | HIGH (5V) | 🟢 Đang dùng | Chiều truyền từ Cổng A sang Cổng B |
+| | `~OE (Pin 19)`| `GND` | Cho phép xuất | LOW (0V) | 🟢 Đang dùng | Kéo xuống GND để bật toàn bộ Output |
+| | `A1 (Pin 2)` | `GPIO 7` | Input PWM 1 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 1 từ ESP32 |
+| | `A2 (Pin 3)` | `GPIO 8` | Input PWM 2 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 2 từ ESP32 |
+| | `A3 (Pin 4)` | `GPIO 9` | Input PWM 3 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 3 từ ESP32 |
+| | `A4 (Pin 5)` | `GPIO 10` | Input PWM 4 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 4 từ ESP32 |
+| **RDS51150 (Motor 1)** | `PWM (Vàng)` | `74HC245 B1 (Pin 18)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 1 |
+| **RDS51150 (Motor 2)** | `PWM (Vàng)` | `74HC245 B2 (Pin 17)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 2 |
+| **RDS51150 (Motor 3)** | `PWM (Vàng)` | `74HC245 B3 (Pin 16)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 3 |
+| **RDS51150 (Motor 4)** | `PWM (Vàng)` | `74HC245 B4 (Pin 15)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 4 |
+| **Nguồn Lực RDS51150** | `VCC (Đỏ)` / `GND (Đen)`| `Nguồn Ngoài 12V`| Nguồn động lực | 12V DC (>= 5A-10A)| 🟢 Đang dùng | Bắt buộc nguồn 12V riêng & Nối chung GND ESP32 |
 
 ---
 
@@ -54,22 +62,37 @@
 
 ## 📊 3. SƠ ĐỒ ĐẤU DÂY TRỰC QUAN (VISUAL WIRING MAP)
 
-```
-       +------------------------------------------------------+
-       |               ESP32-S3 DevKitC-1 N16R8               |
-       |                                                      |
-       |  [5V]  --------------------> TM1638 VCC & Servo VCC  |
-       |  [GND] --------------------> TM1638 GND & Servo GND  |
-       |                                                      |
-       |  [GPIO 4] -----------------> TM1638 STB              |
-       |  [GPIO 5] -----------------> TM1638 CLK              |
-       |  [GPIO 6] -----------------> TM1638 DIO              |
-       |                                                      |
-       |  [GPIO 7] -----------------> Servo #1 PWM (Motor 1)  |
-       |  [GPIO 8] -----------------> Servo #2 PWM (Motor 2)  |
-       |  [GPIO 9] -----------------> Servo #3 PWM (Motor 3)  |
-       |  [GPIO 10] ----------------> Servo #4 PWM (Motor 4)  |
-       +------------------------------------------------------+
+```text
+       +--------------------------------------------------------------------------------+
+       |                           NGUỒN NGOÀI 12V DC (>= 5A - 10A)                     |
+       +--------------------+-----------------------------------+-----------------------+
+                            | (+) 12V                           | (-) GND (0V)
+                            |                                   |
+         +------------------+---------------+                   |
+         |  DÂY ĐỎ VCC (RDS51150 Motor 1-4) |                   |
+         +----------------------------------+                   |
+                                                                |
+         +------------------------------------------------------+-----------------------+
+         |                                                                              |
+         v                                                                              v
+  +--------------+                                                            +-------------------+
+  | DÂY ĐEN/NÂU  |                                                            |    CHÂN GND       |
+  | (RDS51150)   | <==================== (NỐI CHUNG MASS) =================== |   (ESP32-S3)      |
+  +--------------+                                                            +---------+---------+
+                                                                                        |
+         +------------------------------------------------------------------------------+
+         |
+         +-------------------------> TM1638 GND & 74HC245 GND (Pin 10) & 74HC245 ~OE (Pin 19)
+         |
+     [ESP32 5V/VIN] ---------------> TM1638 VCC & 74HC245 VCC (Pin 20) & 74HC245 DIR (Pin 1)
+     [ESP32 GPIO 4] ---------------> TM1638 STB
+     [ESP32 GPIO 5] ---------------> TM1638 CLK
+     [ESP32 GPIO 6] ---------------> TM1638 DIO
+         |
+     [ESP32 GPIO 7]  --> 74HC245 A1 (Pin 2)  ====> 74HC245 B1 (Pin 18) [5V PWM] --> Dây Vàng RDS51150 #1
+     [ESP32 GPIO 8]  --> 74HC245 A2 (Pin 3)  ====> 74HC245 B2 (Pin 17) [5V PWM] --> Dây Vàng RDS51150 #2
+     [ESP32 GPIO 9]  --> 74HC245 A3 (Pin 4)  ====> 74HC245 B3 (Pin 16) [5V PWM] --> Dây Vàng RDS51150 #3
+     [ESP32 GPIO 10] --> 74HC245 A4 (Pin 5)  ====> 74HC245 B4 (Pin 15) [5V PWM] --> Dây Vàng RDS51150 #4
 ```
 
 ---
@@ -80,3 +103,4 @@
 | :--- | :---: | :--- | :--- | :---: |
 | **2026-08-24** | **v1.0** | Khởi tạo TM1638 (GPIO 4, 5, 6), Servo SG90 (GPIO 7) | Thiết lập kết nối chuẩn tránh vùng cấm GPIO 26-37 | ✅ Hoạt động ổn định |
 | **2026-08-25** | **v4.2** | Bổ sung Servo 2 (GPIO 8), Servo 3 (GPIO 9), Servo 4 (GPIO 10) | Hỗ trợ điều khiển độc lập 4 động cơ theo Menu 8-2 | ✅ Đã quy hoạch an toàn |
+| **2026-08-26** | **v5.0** | Tích hợp IC đệm **74HC245** chuyển mức logic 3.3V $\rightarrow$ 5V cho Servo 12V **RDS51150** | Nâng cấp mức điện áp xung PWM điều khiển ổn định dòng Servo tải nặng 150KG | ✅ Hoàn thiện tương thích |

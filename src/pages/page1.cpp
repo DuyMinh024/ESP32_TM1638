@@ -5,21 +5,23 @@ void page1_init() {
 }
 
 void page1_execute() {
-    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
-    setMotorAngle(mIdx, motorAngles[mIdx - 1] - 5);
+    for (uint8_t i = 0; i < 4; i++) {
+        if (isMotorSelected(i + 1)) {
+            setMotorAngle(i + 1, motorAngles[i] - 5);
+        }
+    }
 
-    // In log xác nhận ra Serial Monitor
-    Serial.printf("[PAGE 1] Nhan S1 -> Motor %d Quay Trai -5 do | Goc: %d do\n", mIdx, motorAngles[mIdx - 1]);
+    uint8_t mIdx = getFirstSelectedMotor();
+    Serial.printf("[PAGE 1] Nhan S1 -> Group Quay Trai -5 do (Mask: 0x%02X) | Motor %d Goc: %d do\n",
+                  selectedMotorMask, mIdx, motorAngles[mIdx - 1]);
 
     // Hiển thị LED 7 đoạn: Mx  xxx
     char prefix[5];
     snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
     updateDisplay(prefix, motorAngles[mIdx - 1]);
 
-    // Sáng LED đơn chỉ thị Motor đang chọn (LED 1..4)
-    for (uint8_t k = 0; k < 8; k++) {
-        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
-    }
+    // Sáng toàn bộ LED chỉ thị các Motor trong nhóm
+    setMotorLED(0);
 }
 
 void page1_loop() {

@@ -1,4 +1,5 @@
 #include "pages/page7.h"
+#include "page_manager.h"
 #include "ota_manager.h"
 
 static bool isStandby = false;
@@ -53,19 +54,22 @@ void page7_wakeup() {
 
     Serial.println("[PAGE 7] Nhan nut S7 -> He thong DA BAT NGUON (Wakeup)");
 
-    // 1. Gắn lại xung 4 Servo và khôi phục góc quay cũ của từng động cơ
+    // 1. REV8-06: Thiết lập tần số 50Hz trước khi gắn lại xung 4 Servo và khôi phục góc quay cũ
     const uint8_t servoPins[4] = {SERVO1_PIN, SERVO2_PIN, SERVO3_PIN, SERVO4_PIN};
     for (uint8_t i = 0; i < 4; i++) {
-        servos[i].attach(servoPins[i], 500, 2400);
+        servos[i].attach(servoPins[i], 500, 2500, i);
         setMotorAngle(i + 1, motorAngles[i]);
     }
 
-    // 2. Tắt 8 LED đơn
+    // 2. REV8-10: Reset biến Auto Sweep khi thức dậy
+    resetAutoSweep();
+
+    // 3. Tắt 8 LED đơn
     for (uint8_t k = 0; k < 8; k++) {
         tm.setLED(k, 0);
     }
 
-    // 3. Hiển thị thông báo PWR   ON trong 1 giây
+    // 4. Hiển thị thông báo PWR   ON trong 1 giây
     tm.displayText("PWR   ON");
 }
 
@@ -78,13 +82,11 @@ void page7_loop() {
         if (millis() - wakeupTime >= 1000) {
             isWakingUp = false;
             // Khôi phục màn hình trạng thái cũ cho Motor đang chọn
-            uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+            uint8_t mIdx = getFirstSelectedMotor();
             char prefix[5];
             snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
             updateDisplay(prefix, motorAngles[mIdx - 1]);
-            for (uint8_t k = 0; k < 8; k++) {
-                tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
-            }
+            setMotorLED(0);
         }
     }
 }

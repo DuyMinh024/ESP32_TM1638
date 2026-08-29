@@ -4,21 +4,22 @@ void page4_init() {
 }
 
 void page4_execute() {
-    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
-    setMotorAngle(mIdx, 0);
+    for (uint8_t i = 0; i < 4; i++) {
+        if (isMotorSelected(i + 1)) {
+            setMotorAngle(i + 1, MIN_SERVO_ANGLE);
+        }
+    }
 
-    // Log xác nhận ra Serial Monitor
-    Serial.printf("[PAGE 4] Xac nhan Set goc -> Motor %d: 0 do\n", mIdx);
+    uint8_t mIdx = getFirstSelectedMotor();
+    Serial.printf("[PAGE 4] Xac nhan Set Min %d do cho Group (Mask: 0x%02X)\n", MIN_SERVO_ANGLE, selectedMotorMask);
 
-    // Hiển thị 7 đoạn: Mx    0
+    // Hiển thị 7 đoạn: Mx   15
     char prefix[5];
     snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
-    updateDisplay(prefix, 0);
+    updateDisplay(prefix, MIN_SERVO_ANGLE);
 
-    // Sáng LED đơn chỉ thị Motor đang chọn (LED 1..4)
-    for (uint8_t k = 0; k < 8; k++) {
-        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
-    }
+    // Sáng toàn bộ LED chỉ thị các Motor trong nhóm
+    setMotorLED(0);
 }
 
 void page4_loop() {

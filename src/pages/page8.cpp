@@ -1,6 +1,6 @@
 #include "pages/page8.h"
-#include "pages/page6.h"
 #include "pages/page7.h"
+#include "page_manager.h"
 #include "ota_manager.h"
 
 enum MenuState {
@@ -8,7 +8,7 @@ enum MenuState {
     MENU_STATE_ROOT,          // 8-x: Menu Root
     MENU_STATE_MODE_SELECT,   // 8-1: Chọn chế độ (MAN/AUTO)
     MENU_STATE_MOTOR_SELECT,  // 8-2: Chọn động cơ (1->4)
-    MENU_STATE_ANGLE_KEYPAD,  // 8-3: Bàn phím số ảo nhập góc 0-180°
+    MENU_STATE_ANGLE_KEYPAD,  // 8-3: Bàn phím số ảo nhập góc 15-255°
     MENU_STATE_OTA_SERVICE,   // 8-4: Dịch vụ Nạp Code OTA
     MENU_STATE_FEEDBACK       // Phản hồi tạm thời (non-blocking 1s)
 };
@@ -36,7 +36,7 @@ static const char* menuBlinkTexts[9] = {
     "",
     "SEL MODE", // Phím 1: Select Mode
     "SEL MOTR", // Phím 2: Select Motor
-    "SET  ANG", // Phím 3: Set Angle 0-180°
+    "SET  ANG", // Phím 3: Set Angle 0-270°
     "OTA-SERV", // Phím 4: OTA Service Mode
     "", "", "",
     "EXIT-MNU"  // Phím 8: Exit Menu
@@ -89,6 +89,27 @@ void page8_execute() {
     }
 }
 
+static void renderMotorSelectDisplay() {
+    char buf[9] = "MTR     ";
+    if (selectedMotorMask == 0x0F) {
+        snprintf(buf, sizeof(buf), "MTR  ALL");
+    } else {
+        char list[6] = "";
+        for (uint8_t i = 0; i < 4; i++) {
+            if (selectedMotorMask & (1 << i)) {
+                if (strlen(list) > 0 && strlen(list) < 4) {
+                    strcat(list, "-");
+                }
+                char digit[2] = { (char)('1' + i), '\0' };
+                strncat(list, digit, sizeof(list) - strlen(list) - 1);
+            }
+        }
+        snprintf(buf, sizeof(buf), "MTR %-4s", list);
+    }
+    tm.displayText(buf);
+    setMotorLED(0);
+}
+
 void page8_handleKey(uint8_t keyIndex) {
     // NR-02: Bỏ qua phím trong 1s đang hiển thị phản hồi
     if (menuState == MENU_STATE_FEEDBACK) return;
@@ -110,18 +131,15 @@ void page8_handleKey(uint8_t keyIndex) {
                         showFeedback("LOCK-AUT");
                     } else {
                         menuState = MENU_STATE_MOTOR_SELECT;
-                        Serial.println("[PAGE 8-2] Xac nhan vao Motor Select (Nhan 1-4: Motor, 8: Back)");
-                        updateDisplay("MTR ", selectedMotor);
-                        for (uint8_t k = 0; k < 8; k++) {
-                            tm.setLED(k, (k == selectedMotor - 1) ? 1 : 0);
-                        }
+                        Serial.printf("[PAGE 8-2] Xac nhan vao Multi-Motor Select (Mask: 0x%02X)\n", selectedMotorMask);
+                        renderMotorSelectDisplay();
                     }
                 } else if (keyIndex == 3) {
                     menuState = MENU_STATE_ANGLE_KEYPAD;
                     keypadBank = KEYPAD_BANK_1;
                     angleBuffer[0] = '\0';
                     angleBufferLen = 0;
-                    Serial.println("[PAGE 8-3] Xac nhan vao Bàn phím nhập góc 0-180 (Bank 1: 0-4)");
+                    Serial.println("[PAGE 8-3] Xac nhan vao Ban phim nhap goc 15-255 (Bank 1: 0-4)");
                     renderKeypadDisplay();
                 } else if (keyIndex == 4) {
                     // 8-4: Vào Dịch vụ Nạp Code OTA
@@ -135,13 +153,11 @@ void page8_handleKey(uint8_t keyIndex) {
                 } else if (keyIndex == 8) {
                     menuState = MENU_STATE_NONE;
                     Serial.println("[PAGE 8] Xac nhan Thoat Menu -> Tro ve Màn hình chính");
-                    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
+                    uint8_t mIdx = getFirstSelectedMotor();
                     char prefix[5];
                     snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
                     updateDisplay(prefix, motorAngles[mIdx - 1]);
-                    for (uint8_t k = 0; k < 8; k++) {
-                        tm.setLED(k, (k == mIdx - 1) ? 1 : 0);
-                    }
+                    setMotorLED(0);
                 }
             } else {
                 // LẦN 1 (SELECT MENU ITEM): Kích hoạt nhấp nháy tên sub-menu!
@@ -162,6 +178,7 @@ void page8_handleKey(uint8_t keyIndex) {
             showFeedback("MOD-MANU");
         } else if (keyIndex == 2) {
             currentMode = MODE_AUTO;
+            resetAutoSweep();
             Serial.println("[PAGE 8-1] Da chon Che do: AUTO (Automatic)");
             showFeedback("MOD-AUTO");
         } else if (keyIndex == 8) {
@@ -170,20 +187,23 @@ void page8_handleKey(uint8_t keyIndex) {
             tm.displayText("SEL  1-8");
         }
     } else if (menuState == MENU_STATE_MOTOR_SELECT) {
+        // Section 14.1: Toggle Motor Engine (S1->M1, S2->M2, S3->M3, S4->M4, S8->Exit)
         subMenuStartTime = millis();
         if (keyIndex >= 1 && keyIndex <= 4) {
-            selectedMotor = keyIndex;
-            Serial.printf("[PAGE 8-2] Da chon Motor %d\n", selectedMotor);
-            char mtrBuf[9];
-            snprintf(mtrBuf, sizeof(mtrBuf), "MTR %d OK", selectedMotor);
-            showFeedback(mtrBuf);
+            uint8_t toggleMask = (1 << (keyIndex - 1));
+            uint8_t newMask = selectedMotorMask ^ toggleMask;
+            if (newMask == 0) {
+                // Safety Guard: Luôn giữ ít nhất 1 motor được chọn
+                newMask = toggleMask;
+            }
+            setSelectedMotorMask(newMask);
+            Serial.printf("[PAGE 8-2] Toggle Motor %d -> New Mask: 0x%02X\n", keyIndex, selectedMotorMask);
+            renderMotorSelectDisplay();
         } else if (keyIndex == 8) {
             menuState = MENU_STATE_ROOT;
             pendingMenuKey = 0;
             tm.displayText("SEL  1-8");
-            for (uint8_t k = 0; k < 8; k++) {
-                tm.setLED(k, 0);
-            }
+            setMotorLED(0);
         }
     } else if (menuState == MENU_STATE_ANGLE_KEYPAD) {
         // F8 + F9: Gộp logic xử lý Bàn phím số ảo 2 Bank gọn gàng và tránh lặp code
@@ -208,20 +228,24 @@ void page8_handleKey(uint8_t keyIndex) {
         } else if (keyIndex == 8) {
             if (angleBufferLen > 0) {
                 long val = atol(angleBuffer);
-                if (val >= 0 && val <= 180) {
-                    uint8_t mIdx = (selectedMotor >= 1 && selectedMotor <= 4) ? selectedMotor : 1;
-                    setMotorAngle(mIdx, (int)val);
-                    Serial.printf("[PAGE 8-3] Xac nhan goc quay Motor %d: %ld do\n", mIdx, val);
+                if (val >= MIN_SERVO_ANGLE && val <= MAX_SERVO_ANGLE) {
+                    for (uint8_t i = 0; i < 4; i++) {
+                        if (isMotorSelected(i + 1)) {
+                            setMotorAngle(i + 1, (int)val);
+                        }
+                    }
+                    Serial.printf("[PAGE 8-3] Xac nhan goc quay Group (Mask 0x%02X): %ld do\n", selectedMotorMask, val);
                     char setBuf[9];
                     snprintf(setBuf, sizeof(setBuf), "SET  %3ld", val);
                     angleBuffer[0] = '\0';
                     angleBufferLen = 0;
                     showFeedback(setBuf);
                 } else {
-                    Serial.printf("[PAGE 8-3] Goc nhap khong hop le (%ld > 180) -> Canh bao ERR 180\n", val);
+                    Serial.printf("[PAGE 8-3] Goc nhap khong hop le (%ld ngoai khoang %d-%d) -> Canh bao ERR 255\n", 
+                                  val, MIN_SERVO_ANGLE, MAX_SERVO_ANGLE);
                     angleBuffer[0] = '\0';
                     angleBufferLen = 0;
-                    showFeedback("ERR  180");
+                    showFeedback("ERR  255");
                 }
             }
         }

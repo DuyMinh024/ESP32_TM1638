@@ -1,19 +1,21 @@
 #include <Arduino.h>
 #include <TM1638plus.h>
-#include <ESP32Servo.h>
 #include "pinout.h"
 #include "page_manager.h"
 #include "ota_manager.h"
+#include "cmd_parser.h"
 
 // ==========================================
 // 1. KHỞI TẠO ĐỐI TƯỢNG VÀ BIẾN TOÀN CỤC
 // ==========================================
 TM1638plus tm(TM_STB_PIN, TM_CLK_PIN, TM_DIO_PIN, true);
-Servo servos[4];
+ServoChannel servos[4];
 
-int motorAngles[4] = {90, 90, 90, 90}; // Góc mặc định 90 độ cho 4 Motor
+int motorAngles[4] = {135, 135, 135, 135}; // Góc mặc định Home 135 độ cho 4 Motor 270 độ
 SystemMode currentMode = MODE_MAN;     // Mặc định chế độ Manual
-uint8_t selectedMotor = 1;             // Động cơ chọn mặc định 1
+uint8_t selectedMotor = 1;             // Động cơ chính chọn mặc định 1
+uint8_t selectedMotorMask = 0b00000001; // Mặt nạ bit chọn động cơ (Mặc định chọn Motor 1)
+bool isEStopLatched = false;            // SW-01: Trạng thái chốt Dừng Khẩn Cấp (E-Stop Latched)
 
 // F2 + F4 + F10: Bộ lọc khử rung trạng thái ổn định & Bắt cạnh tích cực khi nhấn
 static uint8_t stableButtonState = 0;
@@ -27,7 +29,7 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   Serial.println("\n========================================================");
-  Serial.println("   ESP32-S3 + TM1638 + 4x SG90 Servos Multi-Motor System");
+  Serial.println("   ESP32-S3 + TM1638 + 74HC245 + 4x RDS51150 (270 Deg)");
   Serial.println("========================================================");
 
   // 1. Khởi tạo TM1638
@@ -35,20 +37,11 @@ void setup() {
   tm.brightness(3);
   tm.reset();
 
-  // 2. Khởi tạo 4 Servo SG90 (Channels 0-3)
-  ESP32PWM::allocateTimer(0);
-  ESP32PWM::allocateTimer(1);
-  ESP32PWM::allocateTimer(2);
-  ESP32PWM::allocateTimer(3);
-
+  // 2. Khởi tạo 4 Servo RDS51150 qua 4 kênh LEDC Hardware độc lập (Channels 0-3)
   const uint8_t servoPins[4] = {SERVO1_PIN, SERVO2_PIN, SERVO3_PIN, SERVO4_PIN};
   for (uint8_t i = 0; i < 4; i++) {
-    servos[i].setPeriodHertz(50);
-    int attachResult = servos[i].attach(servoPins[i], 500, 2400);
-    if (attachResult < 0) {
-      Serial.printf("[SERVO] LOI: Khong the attach Servo %d tai GPIO %d\n", i + 1, servoPins[i]);
-    }
-    setMotorAngle(i + 1, 90);
+    servos[i].attach(servoPins[i], 500, 2500, i);
+    setMotorAngle(i + 1, 135);
   }
 
   // 3. Khởi tạo dịch vụ OTA
@@ -56,6 +49,9 @@ void setup() {
 
   // 4. Khởi tạo hệ thống quản lý Page (Page 1 -> Page 8)
   pageManager_init();
+
+  // 5. Khởi tạo bộ nhận lệnh Command Parser (Serial COM & Wi-Fi TCP Socket)
+  cmdParser_init();
 
   // Hiển thị chào mừng ban đầu
   tm.displayText("PAGE-SYS");
@@ -103,6 +99,11 @@ void loop() {
     }
   }
 
+  // 2. Phân tích và phản hồi lệnh từ PC (USB Serial & Wi-Fi TCP Socket)
+  if (!otaManager_isUploading()) {
+    cmdParser_loop();
+  }
+
   // 3. Chạy vòng lặp nền cho Page đang hoạt động
   if (!otaManager_isUploading()) {
     pageManager_loop();
@@ -112,12 +113,86 @@ void loop() {
 // ==========================================
 // CÁC HÀM TIỆN ÍCH DÙNG CHUNG
 // ==========================================
-void setMotorAngle(uint8_t motorIndex, int angle) {
+void setMotorAngle(uint8_t motorIndex, int angle, bool silent) {
+  if (isEStopLatched) return; // SW-01: Chặn tuyệt đối phát xung khi E-Stop đang Latched
   if (motorIndex < 1 || motorIndex > 4) return;
-  angle = constrain(angle, 0, 180);
+  angle = constrain(angle, MIN_SERVO_ANGLE, MAX_SERVO_ANGLE);
   motorAngles[motorIndex - 1] = angle;
-  servos[motorIndex - 1].write(angle);
-  Serial.printf("[SERVO] Motor %d dat goc: %d do\n", motorIndex, angle);
+  // Ánh xạ tuyến tính góc 0-270 độ sang độ rộng xung 500-2500us
+  int pulseUs = map(angle, 0, 270, 500, 2500);
+  servos[motorIndex - 1].writeMicroseconds(pulseUs);
+  if (!silent) {
+    Serial.printf("[SERVO] Motor %d dat goc: %d do (Xung: %d us)\n", motorIndex, angle, pulseUs);
+  }
+}
+
+void triggerEStop() {
+  isEStopLatched = true;
+  currentMode = MODE_MAN;
+  for (uint8_t i = 0; i < 4; i++) {
+    servos[i].detach();
+  }
+  tm.displayText("E-STOP  ");
+  for (uint8_t k = 0; k < 8; k++) {
+    tm.setLED(k, 1);
+  }
+  Serial.println("[SAFETY] !!! EMERGENCY STOP LATCHED !!! Detached all servos.");
+}
+
+void resetEStop() {
+  isEStopLatched = false;
+  const uint8_t servoPins[4] = {SERVO1_PIN, SERVO2_PIN, SERVO3_PIN, SERVO4_PIN};
+  for (uint8_t i = 0; i < 4; i++) {
+    servos[i].attach(servoPins[i], 500, 2500, i);
+    int pulseUs = map(motorAngles[i], 0, 270, 500, 2500);
+    servos[i].writeMicroseconds(pulseUs);
+  }
+  uint8_t mIdx = getFirstSelectedMotor();
+  char prefix[5];
+  snprintf(prefix, sizeof(prefix), "M%d  ", mIdx);
+  updateDisplay(prefix, motorAngles[mIdx - 1]);
+  setMotorLED(0);
+  Serial.println("[SAFETY] Emergency Stop cleared. Resumed Normal Operation.");
+}
+
+void setMotorLED(uint8_t motorIdx) {
+  for (uint8_t k = 0; k < 8; k++) {
+    if (motorIdx > 0) {
+      tm.setLED(k, (motorIdx <= 4 && k == motorIdx - 1) ? 1 : 0);
+    } else {
+      bool on = (k < 4) && ((selectedMotorMask & (1 << k)) != 0);
+      tm.setLED(k, on ? 1 : 0);
+    }
+  }
+}
+
+bool isMotorSelected(uint8_t motorIdx) {
+  if (motorIdx < 1 || motorIdx > 4) return false;
+  return (selectedMotorMask & (1 << (motorIdx - 1))) != 0;
+}
+
+void setSelectedMotorMask(uint8_t mask) {
+  mask &= 0x0F; // Chỉ lấy 4 bit thấp (Motor 1..4)
+  if (mask == 0) mask = 0b00000001; // Guard: Luôn có ít nhất 1 motor
+  selectedMotorMask = mask;
+  selectedMotor = getFirstSelectedMotor();
+}
+
+uint8_t getFirstSelectedMotor() {
+  for (uint8_t i = 0; i < 4; i++) {
+    if (selectedMotorMask & (1 << i)) {
+      return i + 1;
+    }
+  }
+  return 1;
+}
+
+uint8_t countSelectedMotors() {
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < 4; i++) {
+    if (selectedMotorMask & (1 << i)) count++;
+  }
+  return count;
 }
 
 void updateDisplay(const char* prefix, int value) {

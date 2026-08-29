@@ -1,4 +1,4 @@
-﻿#ifndef PAGE_MANAGER_H
+#ifndef PAGE_MANAGER_H
 #define PAGE_MANAGER_H
 
 #include "pages/page_common.h"
@@ -19,5 +19,8 @@ void pageManager_handleButton(uint8_t buttonIndex);
 
 // Chạy vòng lặp nền cho Page đang kích hoạt
 void pageManager_loop();
+
+// Reset trạng thái quét góc tự động (hướng quét và mốc thời gian)
+void resetAutoSweep();
 
 #endif // PAGE_MANAGER_H

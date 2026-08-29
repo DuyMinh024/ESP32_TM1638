@@ -1,0 +1,31 @@
+{
+  "sequence_name": "Pick_and_Place_Sample",
+  "servo_type": "RDS51150_270deg",
+  "total_steps": 4,
+  "steps": [
+    {
+      "step": 1,
+      "angles": [135, 135, 135, 135],
+      "delay_ms": 1000,
+      "note": "Vị trí Home ban đầu (135 độ)"
+    },
+    {
+      "step": 2,
+      "angles": [200, 45, 180, 255],
+      "delay_ms": 1500,
+      "note": "Vươn tay gắp tải"
+    },
+    {
+      "step": 3,
+      "angles": [200, 135, 180, 255],
+      "delay_ms": 1000,
+      "note": "Nâng tải lên cao"
+    },
+    {
+      "step": 4,
+      "angles": [50, 90, 45, 15],
+      "delay_ms": 1200,
+      "note": "Xoay sang điểm trả & Nhả tải"
+    }
+  ]
+}

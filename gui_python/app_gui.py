@@ -12,6 +12,7 @@ import customtkinter as ctk
 
 from comm_manager import CommunicationManager, ConnectionType
 from sequencer_manager import MotionSequencer, KeyframeStep
+from flasher_manager import FirmwareFlasher, FlashingMode
 
 # Cấu hình giao diện CustomTkinter
 ctk.set_appearance_mode("Dark")
@@ -20,12 +21,15 @@ ctk.set_default_color_theme("blue")
 
 class MotorCard(ctk.CTkFrame):
     """Thẻ điều khiển độc lập cho 1 động cơ RDS51150."""
-    def __init__(self, master, motor_index: int, on_angle_change_cb, on_step_btn_cb, on_select_toggle_cb=None, **kwargs):
+    def __init__(self, master, motor_index: int, on_angle_change_cb, on_step_btn_cb, on_select_toggle_cb=None,
+                 on_timed_move_cb=None, on_stop_move_cb=None, **kwargs):
         super().__init__(master, corner_radius=10, **kwargs)
         self.motor_index = motor_index
         self.on_angle_change_cb = on_angle_change_cb
         self.on_step_btn_cb = on_step_btn_cb
         self.on_select_toggle_cb = on_select_toggle_cb
+        self.on_timed_move_cb = on_timed_move_cb
+        self.on_stop_move_cb = on_stop_move_cb
         self.current_angle = 135
         self._is_updating_from_telemetry = False
         self.is_selected_val = ctk.BooleanVar(value=(motor_index == 1))
@@ -95,7 +99,7 @@ class MotorCard(ctk.CTkFrame):
 
         # Cụm nút bấm nhanh (15°, 135°, 255°, -5°, +5°)
         self.quick_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.quick_frame.pack(fill="x", padx=12, pady=(6, 12))
+        self.quick_frame.pack(fill="x", padx=12, pady=(6, 8))
 
         btn_font = ctk.CTkFont(size=11, weight="bold")
         self.btn_min = ctk.CTkButton(self.quick_frame, text="15°", width=36, font=btn_font,
@@ -117,6 +121,46 @@ class MotorCard(ctk.CTkFrame):
         self.btn_max = ctk.CTkButton(self.quick_frame, text="255°", width=42, font=btn_font,
                                      command=lambda: self.set_angle_ui(255, send_cmd=True))
         self.btn_max.pack(side="left", padx=2, expand=True)
+
+        # Section 16: Chuyển động theo thời gian (Timed Movement)
+        self.timed_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.timed_frame.pack(fill="x", padx=12, pady=(0, 10))
+
+        ctk.CTkLabel(self.timed_frame, text="⏱️ Chạy theo thời gian (S-Curve):", font=ctk.CTkFont(size=11, weight="bold")).pack(anchor="w", pady=(0, 2))
+
+        self.timed_inputs = ctk.CTkFrame(self.timed_frame, fg_color="transparent")
+        self.timed_inputs.pack(fill="x")
+
+        self.timed_angle_entry = ctk.CTkEntry(self.timed_inputs, placeholder_text="Góc (15-255)", width=85, font=ctk.CTkFont(size=11))
+        self.timed_angle_entry.pack(side="left", padx=(0, 4))
+
+        self.timed_dur_entry = ctk.CTkEntry(self.timed_inputs, placeholder_text="Giây (s)", width=60, font=ctk.CTkFont(size=11))
+        self.timed_dur_entry.pack(side="left", padx=(0, 4))
+
+        self.btn_timed_run = ctk.CTkButton(self.timed_inputs, text="▶ Chạy", width=52, font=ctk.CTkFont(size=11, weight="bold"),
+                                          fg_color="#2EA043", hover_color="#238636", command=self._on_timed_run_clicked)
+        self.btn_timed_run.pack(side="left", padx=(0, 4))
+
+        self.btn_timed_stop = ctk.CTkButton(self.timed_inputs, text="⏹ Dừng", width=48, font=ctk.CTkFont(size=11, weight="bold"),
+                                           fg_color="#DA3633", hover_color="#B62324", command=self._on_timed_stop_clicked)
+        self.btn_timed_stop.pack(side="left")
+
+    def _on_timed_run_clicked(self):
+        try:
+            ang_str = self.timed_angle_entry.get().strip()
+            dur_str = self.timed_dur_entry.get().strip()
+            ang = int(ang_str) if ang_str else self.current_angle
+            dur_s = float(dur_str) if dur_str else 2.0
+            ang = max(15, min(255, ang))
+            dur_ms = max(50, min(120000, int(dur_s * 1000)))
+            if self.on_timed_move_cb:
+                self.on_timed_move_cb(self.motor_index, ang, dur_ms)
+        except Exception:
+            pass
+
+    def _on_timed_stop_clicked(self):
+        if self.on_stop_move_cb:
+            self.on_stop_move_cb()
 
     def _on_slider_moved(self, value):
         angle = int(round(value))
@@ -171,13 +215,18 @@ class App(ctk.CTk):
         self.geometry("1150x780")
         self.minsize(1000, 700)
 
-        # Khởi tạo modules giao tiếp & kịch bản
+        # Khởi tạo modules giao tiếp & kịch bản & nạp firmware
         self.comm = CommunicationManager(
             on_telemetry_received=self._on_telemetry_received,
             on_log_message=self._on_log_message,
             on_connection_status=self._on_connection_status
         )
         self.sequencer = MotionSequencer(self.comm)
+        self.flasher = FirmwareFlasher(
+            on_progress=self._on_flash_progress,
+            on_log=self._on_flash_log,
+            on_finished=self._on_flash_finished
+        )
 
         self.current_angles = [135, 135, 135, 135]
         self.selected_motor = 1
@@ -291,6 +340,19 @@ class App(ctk.CTk):
         )
         self.all_max_btn.pack(fill="x", padx=10, pady=4)
 
+        # Cài đặt tốc độ góc S-Curve
+        spd_frame = ctk.CTkFrame(self.master_card, fg_color="transparent")
+        spd_frame.pack(fill="x", padx=10, pady=4)
+        ctk.CTkLabel(spd_frame, text="⚡ Tốc độ:", font=ctk.CTkFont(size=11, weight="bold")).pack(side="left", padx=(0, 4))
+        self.speed_menu = ctk.CTkOptionMenu(
+            spd_frame,
+            values=["30°/s (Slow)", "60°/s (Med)", "120°/s (Fast)"],
+            command=self._on_speed_preset_selected,
+            height=28
+        )
+        self.speed_menu.set("60°/s (Med)")
+        self.speed_menu.pack(side="left", fill="x", expand=True)
+
         # Chế độ MAN / AUTO
         self.mode_btn = ctk.CTkButton(
             self.master_card,
@@ -340,9 +402,11 @@ class App(ctk.CTk):
 
         self.tab_manual = self.tabview.add("🎮 Điều Khiển Trực Tiếp (Manual)")
         self.tab_sequencer = self.tabview.add("🎬 Lập Trình Chuỗi (Motion Sequencer)")
+        self.tab_flasher = self.tabview.add("⚡ Nạp Firmware (Flasher)")
 
         self._build_tab_manual()
         self._build_tab_sequencer()
+        self._build_tab_flasher()
         self._build_bottom_console()
 
     def _build_tab_manual(self):
@@ -396,25 +460,28 @@ class App(ctk.CTk):
                 motor_index=i,
                 on_angle_change_cb=self._on_motor_angle_changed,
                 on_step_btn_cb=self._on_motor_step_button,
-                on_select_toggle_cb=self._on_motor_select_toggled
+                on_select_toggle_cb=self._on_motor_select_toggled,
+                on_timed_move_cb=self._on_motor_timed_move,
+                on_stop_move_cb=self._on_stop_move_requested
             )
             card.grid(row=r, column=c, padx=8, pady=8, sticky="nsew")
             self.motor_cards.append(card)
 
     def _build_tab_sequencer(self):
-        """Xây dựng bộ lập trình chuỗi Keyframes trong Tab 2."""
+        """Xây dựng bộ lập trình chuỗi Keyframes trong Tab 2 (v7.2 Time-Based)."""
         self.tab_sequencer.grid_columnconfigure(0, weight=1)
         self.tab_sequencer.grid_rowconfigure(0, weight=0)
-        self.tab_sequencer.grid_rowconfigure(1, weight=1)
-        self.tab_sequencer.grid_rowconfigure(2, weight=0)
+        self.tab_sequencer.grid_rowconfigure(1, weight=0)
+        self.tab_sequencer.grid_rowconfigure(2, weight=1)
+        self.tab_sequencer.grid_rowconfigure(3, weight=0)
 
-        # Thanh công cụ trên
+        # 1. Thanh công cụ trên
         self.seq_toolbar = ctk.CTkFrame(self.tab_sequencer, fg_color="transparent")
-        self.seq_toolbar.grid(row=0, column=0, sticky="ew", padx=5, pady=(4, 8))
+        self.seq_toolbar.grid(row=0, column=0, sticky="ew", padx=5, pady=(4, 4))
 
         self.capture_btn = ctk.CTkButton(
             self.seq_toolbar,
-            text="📸 Chụp Tư Thế Hiện Tại",
+            text="📸 Chụp Góc Hiện Tại",
             font=ctk.CTkFont(weight="bold"),
             fg_color="#2EA043",
             command=self._seq_capture_current_pose
@@ -423,8 +490,9 @@ class App(ctk.CTk):
 
         self.del_step_btn = ctk.CTkButton(
             self.seq_toolbar,
-            text="🗑️ Xóa Bước Đang Chọn",
+            text="🗑️ Xóa Bước",
             fg_color="#444c56",
+            width=80,
             command=self._seq_delete_selected_step
         )
         self.del_step_btn.pack(side="left", padx=4)
@@ -451,54 +519,246 @@ class App(ctk.CTk):
         )
         self.load_preset_btn.pack(side="right", padx=4)
 
-        # Khung cuộn danh sách các bước
-        self.seq_list_frame = ctk.CTkScrollableFrame(self.tab_sequencer, label_text="DANH SÁCH CÁC BƯỚC CHUYỂN ĐỘNG (KEYFRAMES)")
-        self.seq_list_frame.grid(row=1, column=0, sticky="nsew", padx=5, pady=4)
+        # 2. Thanh Speed Override & Giám sát Tiến trình 2 Tầng
+        self.seq_monitor_frame = ctk.CTkFrame(self.tab_sequencer)
+        self.seq_monitor_frame.grid(row=1, column=0, sticky="ew", padx=5, pady=(0, 4))
+        self.seq_monitor_frame.grid_columnconfigure(0, weight=1)
+        self.seq_monitor_frame.grid_columnconfigure(1, weight=1)
+
+        # Cột trái: Speed Override Slider
+        spd_box = ctk.CTkFrame(self.seq_monitor_frame, fg_color="transparent")
+        spd_box.grid(row=0, column=0, sticky="nsew", padx=8, pady=4)
+
+        self.lbl_speed_override = ctk.CTkLabel(
+            spd_box, text="🚀 Tốc Độ Toàn Cục: 100% (1.0x)",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.lbl_speed_override.pack(anchor="w")
+
+        self.slider_speed_override = ctk.CTkSlider(
+            spd_box, from_=10, to=200, number_of_steps=19,
+            command=self._on_speed_override_changed
+        )
+        self.slider_speed_override.set(100)
+        self.slider_speed_override.pack(fill="x", pady=(2, 0))
+
+        # Cột phải: 2 Thanh đo tiến trình
+        prog_box = ctk.CTkFrame(self.seq_monitor_frame, fg_color="transparent")
+        prog_box.grid(row=0, column=1, sticky="nsew", padx=8, pady=4)
+
+        self.lbl_tier1_prog = ctk.CTkLabel(
+            prog_box, text="📊 Tổng tiến độ: Sẵn sàng",
+            font=ctk.CTkFont(size=11, weight="bold")
+        )
+        self.lbl_tier1_prog.pack(anchor="w")
+
+        self.prog_bar_total = ctk.CTkProgressBar(prog_box, height=8)
+        self.prog_bar_total.set(0.0)
+        self.prog_bar_total.pack(fill="x", pady=(2, 4))
+
+        self.lbl_tier2_prog = ctk.CTkLabel(
+            prog_box, text="⏱️ Bước hiện tại: 0.0s / 0.0s",
+            font=ctk.CTkFont(size=11), text_color="#A0A0A0"
+        )
+        self.lbl_tier2_prog.pack(anchor="w")
+
+        self.prog_bar_step = ctk.CTkProgressBar(prog_box, height=8, progress_color="#2EA043")
+        self.prog_bar_step.set(0.0)
+        self.prog_bar_step.pack(fill="x", pady=(2, 0))
+
+        # 3. Khung cuộn danh sách các bước
+        self.seq_list_frame = ctk.CTkScrollableFrame(
+            self.tab_sequencer,
+            label_text="DANH SÁCH CÁC BƯỚC CHUYỂN ĐỘNG (S-CURVE TRAJECTORY KEYFRAMES)"
+        )
+        self.seq_list_frame.grid(row=2, column=0, sticky="nsew", padx=5, pady=4)
         self.seq_list_frame.grid_columnconfigure(0, weight=1)
 
         self.step_rows: List[ctk.CTkFrame] = []
         self.selected_step_idx = -1
 
-        # Thanh điều khiển phát dưới cùng
+        # 4. Thanh điều khiển phát chuyên nghiệp dưới cùng
         self.seq_playback_frame = ctk.CTkFrame(self.tab_sequencer)
-        self.seq_playback_frame.grid(row=2, column=0, sticky="ew", padx=5, pady=(8, 4))
+        self.seq_playback_frame.grid(row=3, column=0, sticky="ew", padx=5, pady=(4, 4))
 
         self.play_once_btn = ctk.CTkButton(
             self.seq_playback_frame,
             text="▶️ Chạy 1 Lần",
             font=ctk.CTkFont(weight="bold"),
             fg_color="#2EA043",
-            width=120,
+            width=105,
             command=lambda: self._seq_play(loop=False)
         )
-        self.play_once_btn.pack(side="left", padx=8, pady=8)
+        self.play_once_btn.pack(side="left", padx=4, pady=6)
 
         self.play_loop_btn = ctk.CTkButton(
             self.seq_playback_frame,
-            text="🔁 Chạy Lặp (Loop)",
+            text="🔁 Lặp",
             font=ctk.CTkFont(weight="bold"),
             fg_color="#D29922",
-            width=130,
+            width=80,
             command=lambda: self._seq_play(loop=True)
         )
-        self.play_loop_btn.pack(side="left", padx=4, pady=8)
+        self.play_loop_btn.pack(side="left", padx=4, pady=6)
+
+        self.pause_btn = ctk.CTkButton(
+            self.seq_playback_frame,
+            text="⏸️ Tạm Dừng",
+            width=90,
+            fg_color="#1f538d",
+            command=self._seq_pause
+        )
+        self.pause_btn.pack(side="left", padx=4, pady=6)
+
+        self.resume_btn = ctk.CTkButton(
+            self.seq_playback_frame,
+            text="▶️ Tiếp Tục",
+            width=90,
+            fg_color="#17a2b8",
+            command=self._seq_resume
+        )
+        self.resume_btn.pack(side="left", padx=4, pady=6)
+
+        self.step_btn = ctk.CTkButton(
+            self.seq_playback_frame,
+            text="⏭️ Bước Này",
+            width=90,
+            fg_color="#6f42c1",
+            command=self._seq_play_single
+        )
+        self.step_btn.pack(side="left", padx=4, pady=6)
 
         self.seq_stop_btn = ctk.CTkButton(
             self.seq_playback_frame,
             text="⏹️ Dừng",
             font=ctk.CTkFont(weight="bold"),
             fg_color="#DA3633",
-            width=90,
+            width=80,
             command=self._seq_stop
         )
-        self.seq_stop_btn.pack(side="left", padx=4, pady=8)
+        self.seq_stop_btn.pack(side="left", padx=4, pady=6)
 
         self.seq_status_label = ctk.CTkLabel(
             self.seq_playback_frame,
             text="Trạng thái: Sẵn sàng",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.seq_status_label.pack(side="right", padx=10)
+
+    def _build_tab_flasher(self):
+        """Xây dựng giao diện công cụ nạp Firmware trực tiếp (Tab 3)."""
+        self.tab_flasher.grid_columnconfigure(0, weight=1)
+        self.tab_flasher.grid_rowconfigure(0, weight=0)
+        self.tab_flasher.grid_rowconfigure(1, weight=0)
+        self.tab_flasher.grid_rowconfigure(2, weight=0)
+        self.tab_flasher.grid_rowconfigure(3, weight=1)
+
+        # Card 1: Chọn File Firmware (.bin)
+        file_card = ctk.CTkFrame(self.tab_flasher)
+        file_card.grid(row=0, column=0, sticky="ew", padx=10, pady=8)
+        file_card.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(file_card, text="📦 File Firmware (.bin):", font=ctk.CTkFont(size=12, weight="bold")).grid(row=0, column=0, padx=10, pady=10, sticky="w")
+
+        default_bin = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".pio", "build", "esp32-s3-devkitc-1", "firmware.bin"))
+        self.bin_path_entry = ctk.CTkEntry(file_card, font=ctk.CTkFont(size=12))
+        if os.path.isfile(default_bin):
+            self.bin_path_entry.insert(0, default_bin)
+        self.bin_path_entry.grid(row=0, column=1, sticky="ew", padx=6, pady=10)
+
+        self.btn_browse_bin = ctk.CTkButton(
+            file_card, text="📂 Duyệt File...", width=110,
+            command=self._on_browse_bin_file
+        )
+        self.btn_browse_bin.grid(row=0, column=2, padx=10, pady=10)
+
+        # Card 2: Cấu hình Phương thức Nạp
+        cfg_card = ctk.CTkFrame(self.tab_flasher)
+        cfg_card.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
+        cfg_card.grid_columnconfigure(0, weight=1)
+        cfg_card.grid_columnconfigure(1, weight=1)
+
+        self.flash_mode_var = ctk.StringVar(value="OTA")
+
+        # Cột trái: Wi-Fi SoftAP OTA
+        ota_subframe = ctk.CTkFrame(cfg_card, fg_color="transparent")
+        ota_subframe.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
+
+        self.rb_ota = ctk.CTkRadioButton(
+            ota_subframe, text="⚡ Nạp Không Dây qua Wi-Fi OTA",
+            variable=self.flash_mode_var, value="OTA",
             font=ctk.CTkFont(size=13, weight="bold")
         )
-        self.seq_status_label.pack(side="right", padx=15)
+        self.rb_ota.pack(anchor="w", pady=(0, 6))
+
+        self.ota_info_label = ctk.CTkLabel(
+            ota_subframe,
+            text="• Địa chỉ ESP32: 192.168.4.1:3232\n• Mật khẩu xác thực: admin123\n• Tự động ngắt xung Servo an toàn khi nạp",
+            justify="left", font=ctk.CTkFont(size=11), text_color="#A0A0A0"
+        )
+        self.ota_info_label.pack(anchor="w", padx=20)
+
+        # Cột phải: Cáp USB Serial
+        usb_subframe = ctk.CTkFrame(cfg_card, fg_color="transparent")
+        usb_subframe.grid(row=0, column=1, padx=10, pady=10, sticky="nsew")
+
+        self.rb_usb = ctk.CTkRadioButton(
+            usb_subframe, text="🔌 Nạp qua Cáp USB Serial (esptool)",
+            variable=self.flash_mode_var, value="USB",
+            font=ctk.CTkFont(size=13, weight="bold")
+        )
+        self.rb_usb.pack(anchor="w", pady=(0, 6))
+
+        baud_row = ctk.CTkFrame(usb_subframe, fg_color="transparent")
+        baud_row.pack(anchor="w", padx=20)
+        ctk.CTkLabel(baud_row, text="Tốc độ:", font=ctk.CTkFont(size=11)).pack(side="left", padx=(0, 6))
+        self.flash_baud_combo = ctk.CTkComboBox(baud_row, values=["921600", "460800", "115200"], width=100)
+        self.flash_baud_combo.set("921600")
+        self.flash_baud_combo.pack(side="left")
+
+        # Card 3: Điều khiển & Tiến trình
+        ctrl_card = ctk.CTkFrame(self.tab_flasher)
+        ctrl_card.grid(row=2, column=0, sticky="ew", padx=10, pady=8)
+
+        btn_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=10, pady=(8, 4))
+
+        self.btn_start_flash = ctk.CTkButton(
+            btn_row, text="⚡ Bắt Đầu Nạp Firmware",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            fg_color="#2EA043", hover_color="#238636", height=36,
+            command=self._on_start_flash_clicked
+        )
+        self.btn_start_flash.pack(side="left", padx=(0, 8), fill="x", expand=True)
+
+        self.btn_cancel_flash = ctk.CTkButton(
+            btn_row, text="⏹️ Hủy Nạp",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            fg_color="#DA3633", hover_color="#B62324", height=36, width=100,
+            command=self._on_cancel_flash_clicked, state="disabled"
+        )
+        self.btn_cancel_flash.pack(side="left")
+
+        self.flash_prog_bar = ctk.CTkProgressBar(ctrl_card, height=14)
+        self.flash_prog_bar.set(0.0)
+        self.flash_prog_bar.pack(fill="x", padx=10, pady=6)
+
+        self.flash_status_label = ctk.CTkLabel(
+            ctrl_card, text="Sẵn sàng nạp firmware",
+            font=ctk.CTkFont(size=12, weight="bold")
+        )
+        self.flash_status_label.pack(pady=(0, 6))
+
+        # Card 4: Flasher Log
+        log_frame = ctk.CTkFrame(self.tab_flasher)
+        log_frame.grid(row=3, column=0, sticky="nsew", padx=10, pady=(0, 8))
+        log_frame.grid_rowconfigure(1, weight=1)
+        log_frame.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(log_frame, text="📋 NHẬT KÝ TIẾN TRÌNH NẠP (FLASHER LOG)", font=ctk.CTkFont(size=11, weight="bold")).grid(row=0, column=0, sticky="w", padx=8, pady=(4, 2))
+
+        self.flasher_log_box = ctk.CTkTextbox(log_frame, wrap="none", font=ctk.CTkFont(family="Consolas", size=11))
+        self.flasher_log_box.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 6))
 
     def _build_bottom_console(self):
         """Xây dựng Live Terminal Console phía dưới cùng."""
@@ -610,6 +870,30 @@ class App(ctk.CTk):
         self.current_angles = [angle] * 4
         self.comm.send_set_all(self.current_angles)
 
+    def _on_motor_timed_move(self, motor_idx: int, target_angle: int, duration_ms: int):
+        """Gửi lệnh chạy 1 motor theo thời gian thực thi (S-Curve)."""
+        if not self.comm.is_connected():
+            self._log_local("[WARNING] Chưa kết nối thiết bị! Không thể gửi lệnh MOVE.", is_tx=False)
+            return
+        self.comm.send_move_timed(motor_idx, target_angle, duration_ms)
+
+    def _on_stop_move_requested(self):
+        """Gửi lệnh dừng chuyển động nội suy ngay lập tức."""
+        if not self.comm.is_connected():
+            return
+        self.comm.send_stop_move()
+
+    def _on_speed_preset_selected(self, val: str):
+        """Thay đổi tốc độ chuyển động S-Curve mặc định."""
+        if "30" in val:
+            spd = 30
+        elif "120" in val:
+            spd = 120
+        else:
+            spd = 60
+        if self.comm.is_connected():
+            self.comm.send_set_speed(spd)
+
     def _toggle_system_mode(self):
         new_mode = "AUTO" if self.current_mode == "MAN" else "MAN"
         self.comm.send_mode(new_mode)
@@ -668,16 +952,86 @@ class App(ctk.CTk):
                 elif event_type == "status":
                     _, is_connected, info = event
                     self._on_connection_status(is_connected, info)
+                elif event_type == "flash_progress":
+                    _, percent, status_text = event
+                    self.flash_prog_bar.set(percent)
+                    self.flash_status_label.configure(text=status_text)
+                elif event_type == "flash_log":
+                    _, line = event
+                    self.flasher_log_box.insert("end", line + "\n")
+                    self.flasher_log_box.see("end")
+                elif event_type == "flash_finished":
+                    _, success, msg = event
+                    self.btn_start_flash.configure(state="normal")
+                    self.btn_cancel_flash.configure(state="disabled")
+                    if success:
+                        messagebox.showinfo("Nạp Firmware", f"🎉 Nạp firmware thành công!\n{msg}")
+                    else:
+                        messagebox.showerror("Lỗi Nạp Firmware", f"❌ Nạp firmware thất bại!\n{msg}")
             except Exception:
                 break
 
         self.after(25, self._ui_poll_loop)
 
+    def _on_browse_bin_file(self):
+        file_path = filedialog.askopenfilename(
+            title="Chọn file Firmware (.bin)",
+            filetypes=[("Binary Firmware", "*.bin"), ("All Files", "*.*")]
+        )
+        if file_path:
+            self.bin_path_entry.delete(0, "end")
+            self.bin_path_entry.insert(0, file_path)
+
+    def _on_start_flash_clicked(self):
+        bin_path = self.bin_path_entry.get().strip()
+        if not bin_path or not os.path.isfile(bin_path):
+            messagebox.showerror("Lỗi", "Vui lòng chọn file firmware .bin hợp lệ!")
+            return
+
+        mode = FlashingMode.OTA_WIFI if self.flash_mode_var.get() == "OTA" else FlashingMode.USB_SERIAL
+
+        if self.comm.is_connected():
+            self._log_local("[FLASHER] Tự động ngắt kết nối điều khiển để nhường cổng nạp...", is_tx=False)
+            self.comm.disconnect()
+
+        port = self.port_combo.get() if mode == FlashingMode.USB_SERIAL else ""
+        baudrate = int(self.flash_baud_combo.get()) if mode == FlashingMode.USB_SERIAL else 921600
+
+        self.btn_start_flash.configure(state="disabled")
+        self.btn_cancel_flash.configure(state="normal")
+        self.flash_prog_bar.set(0.0)
+        self.flasher_log_box.delete("1.0", "end")
+
+        self.flasher.start_flash(
+            mode=mode,
+            bin_path=bin_path,
+            port=port,
+            baudrate=baudrate
+        )
+
+    def _on_cancel_flash_clicked(self):
+        self.flasher.cancel()
+
+    def _on_flash_progress(self, percent: float, status_text: str):
+        self.comm.rx_queue.put(("flash_progress", percent, status_text))
+
+    def _on_flash_log(self, line: str):
+        self.comm.rx_queue.put(("flash_log", line))
+
+    def _on_flash_finished(self, success: bool, message: str):
+        self.comm.rx_queue.put(("flash_finished", success, message))
+
     # ==========================================
-    # LOGIC MOTION SEQUENCER (TAB 2)
+    # LOGIC MOTION SEQUENCER (TAB 2 - v7.2)
     # ==========================================
+    def _on_speed_override_changed(self, val: float):
+        percent = int(val)
+        ratio = percent / 100.0
+        self.lbl_speed_override.configure(text=f"🚀 Tốc Độ Toàn Cục: {percent}% ({ratio:.1f}x)")
+        self.sequencer.set_speed_override(ratio)
+
     def _render_sequencer_list(self):
-        """Vẽ lại bảng danh sách các bước chuyển động."""
+        """Vẽ lại bảng danh sách các bước chuyển động chuẩn v7.2."""
         for row in self.step_rows:
             row.destroy()
         self.step_rows.clear()
@@ -694,29 +1048,37 @@ class App(ctk.CTk):
             row_frame.bind("<Button-1>", lambda e, i=idx: self._select_step(i))
 
             lbl_step = ctk.CTkLabel(row_frame, text=f"#{step.step_num}", width=35, font=ctk.CTkFont(weight="bold"))
-            lbl_step.pack(side="left", padx=6)
+            lbl_step.pack(side="left", padx=4)
             lbl_step.bind("<Button-1>", lambda e, i=idx: self._select_step(i))
 
-            angles_str = f"M1: {step.angles[0]}° | M2: {step.angles[1]}° | M3: {step.angles[2]}° | M4: {step.angles[3]}°"
-            lbl_angles = ctk.CTkLabel(row_frame, text=angles_str, width=280, anchor="w", font=ctk.CTkFont(size=12))
-            lbl_angles.pack(side="left", padx=8)
+            angles_str = f"M1:{step.angles[0]}° M2:{step.angles[1]}° M3:{step.angles[2]}° M4:{step.angles[3]}°"
+            lbl_angles = ctk.CTkLabel(row_frame, text=angles_str, width=250, anchor="w", font=ctk.CTkFont(size=12, weight="bold"))
+            lbl_angles.pack(side="left", padx=6)
             lbl_angles.bind("<Button-1>", lambda e, i=idx: self._select_step(i))
 
-            lbl_delay = ctk.CTkLabel(row_frame, text=f"⏱️ {step.delay_ms} ms", width=90)
-            lbl_delay.pack(side="left", padx=6)
-            lbl_delay.bind("<Button-1>", lambda e, i=idx: self._select_step(i))
+            move_s = step.move_time_ms / 1000.0
+            pause_s = step.pause_time_ms / 1000.0
+            lbl_timing = ctk.CTkLabel(
+                row_frame,
+                text=f"🚀 {move_s:.1f}s | ⏱️ {pause_s:.1f}s",
+                width=120, font=ctk.CTkFont(size=11)
+            )
+            lbl_timing.pack(side="left", padx=4)
+            lbl_timing.bind("<Button-1>", lambda e, i=idx: self._select_step(i))
 
             lbl_note = ctk.CTkLabel(row_frame, text=step.note or "-", anchor="w", font=ctk.CTkFont(slant="italic"))
-            lbl_note.pack(side="left", padx=8, expand=True, fill="x")
+            lbl_note.pack(side="left", padx=6, expand=True, fill="x")
             lbl_note.bind("<Button-1>", lambda e, i=idx: self._select_step(i))
 
-            # Nút gửi thử bước này
+            # Nút gửi thử bước này theo quỹ đạo S-Curve
             send_btn = ctk.CTkButton(
                 row_frame,
-                text="⚡ Thử",
-                width=45,
+                text="⚡ Thử S-Curve",
+                width=85,
                 font=ctk.CTkFont(size=11),
-                command=lambda s=step: self.comm.send_set_all(s.angles)
+                command=lambda s=step: self.comm.send_move_multi_timed(
+                    s.angles[0], s.angles[1], s.angles[2], s.angles[3], s.move_time_ms
+                )
             )
             send_btn.pack(side="right", padx=6, pady=4)
 
@@ -730,7 +1092,8 @@ class App(ctk.CTk):
         """Chụp góc 4 motor hiện tại vào danh sách."""
         step = self.sequencer.add_step(
             angles=list(self.current_angles),
-            delay_ms=1000,
+            move_time_ms=2000,
+            pause_time_ms=1000,
             note=f"Tư thế chụp ({', '.join(str(a) for a in self.current_angles)})"
         )
         self.selected_step_idx = len(self.sequencer.steps) - 1
@@ -765,20 +1128,82 @@ class App(ctk.CTk):
         def on_step_change(idx, step):
             self.after(0, lambda: self._highlight_playing_step(idx, step))
 
-        def on_finish():
-            self.after(0, lambda: self.seq_status_label.configure(text="Trạng thái: Hoàn tất", text_color="#3B8ED0"))
+        def on_progress(step_num, total_steps, phase_name, elapsed_s, duration_s, overall_pct):
+            self.after(0, lambda: self._update_seq_progress(step_num, total_steps, phase_name, elapsed_s, duration_s, overall_pct))
 
-        self.sequencer.play(loop=loop, on_step_change=on_step_change, on_finish=on_finish)
+        def on_finish():
+            self.after(0, self._on_seq_finished)
+
+        self.sequencer.play(
+            loop=loop,
+            on_step_change=on_step_change,
+            on_progress=on_progress,
+            on_finish=on_finish
+        )
+
+    def _seq_play_single(self):
+        if not self.sequencer.steps:
+            return
+        idx = max(0, self.selected_step_idx)
+        self.selected_step_idx = idx
+        self.seq_status_label.configure(text=f"Trạng thái: Chạy Bước #{idx + 1}", text_color="#6f42c1")
+
+        def on_step_change(i, step):
+            self.after(0, lambda: self._highlight_playing_step(i, step))
+
+        def on_progress(step_num, total_steps, phase_name, elapsed_s, duration_s, overall_pct):
+            self.after(0, lambda: self._update_seq_progress(step_num, total_steps, phase_name, elapsed_s, duration_s, overall_pct))
+
+        def on_finish():
+            self.after(0, self._on_seq_finished)
+
+        self.sequencer.play(
+            loop=False,
+            single_step_idx=idx,
+            on_step_change=on_step_change,
+            on_progress=on_progress,
+            on_finish=on_finish
+        )
+
+    def _seq_pause(self):
+        self.sequencer.pause()
+        self.seq_status_label.configure(text="Trạng thái: Tạm dừng (Paused)", text_color="#17a2b8")
+
+    def _seq_resume(self):
+        self.sequencer.resume()
+        self.seq_status_label.configure(text="Trạng thái: Đang phát tiếp", text_color="#2EA043")
+
+    def _update_seq_progress(self, step_num: int, total_steps: int,
+                             phase_name: str, elapsed_s: float, duration_s: float, overall_pct: float):
+        self.prog_bar_total.set(overall_pct)
+        self.lbl_tier1_prog.configure(text=f"📊 Tiến độ: Bước {step_num}/{total_steps} ({int(overall_pct * 100)}%)")
+
+        step_pct = min(1.0, elapsed_s / max(0.01, duration_s))
+        self.prog_bar_step.set(step_pct)
+        self.lbl_tier2_prog.configure(
+            text=f"{phase_name}: {elapsed_s:.1f}s / {duration_s:.1f}s ({int(step_pct * 100)}%)"
+        )
 
     def _highlight_playing_step(self, idx: int, step: KeyframeStep):
         self._select_step(idx)
         self.seq_status_label.configure(
-            text=f"Đang chạy Bước #{step.step_num}/{len(self.sequencer.steps)} ({step.note or ''})"
+            text=f"Đang chạy Bước #{step.step_num}/{len(self.sequencer.steps)}"
         )
+
+    def _on_seq_finished(self):
+        self.seq_status_label.configure(text="Trạng thái: Hoàn tất", text_color="#3B8ED0")
+        self.prog_bar_total.set(1.0)
+        self.prog_bar_step.set(1.0)
+        self.lbl_tier1_prog.configure(text="📊 Tiến độ: Hoàn tất 100%")
+        self.lbl_tier2_prog.configure(text="⏱️ Đã kết thúc chu kỳ")
 
     def _seq_stop(self):
         self.sequencer.stop()
         self.seq_status_label.configure(text="Trạng thái: Đã dừng", text_color="#DA3633")
+        self.prog_bar_total.set(0.0)
+        self.prog_bar_step.set(0.0)
+        self.lbl_tier1_prog.configure(text="📊 Tổng tiến độ: Đã dừng")
+        self.lbl_tier2_prog.configure(text="⏱️ 0.0s / 0.0s")
 
     def _seq_save_json(self):
         filepath = filedialog.asksaveasfilename(

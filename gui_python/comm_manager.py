@@ -227,6 +227,48 @@ class CommunicationManager:
         mode = "AUTO" if mode_str.upper() == "AUTO" else "MAN"
         self.send_command(f"MODE:{mode}", immediate=True)
 
+    def send_move_timed(self, motor_idx: int, angle: int, duration_ms: int, motion_id: int = 0):
+        """Gửi lệnh chạy 1 motor theo thời gian kèm Motion ID."""
+        angle = max(15, min(255, angle))
+        duration_ms = max(0, min(120000, duration_ms))
+        if motion_id > 0:
+            self.send_command(f"MOVE:{motion_id}:{motor_idx}:{angle}:{duration_ms}", immediate=True)
+        else:
+            self.send_command(f"MOVE:{motor_idx}:{angle}:{duration_ms}", immediate=True)
+
+    def send_move_multi_timed(self, a1: int, a2: int, a3: int, a4: int, duration_ms: int, motion_id: int = 0):
+        """Gửi lệnh chạy đồng bộ 4 motor theo thời gian kèm Motion ID."""
+        a1 = max(15, min(255, a1))
+        a2 = max(15, min(255, a2))
+        a3 = max(15, min(255, a3))
+        a4 = max(15, min(255, a4))
+        duration_ms = max(0, min(120000, duration_ms))
+        if motion_id > 0:
+            self.send_command(f"MOVEMULTI:{motion_id}:{a1},{a2},{a3},{a4}:{duration_ms}", immediate=True)
+        else:
+            self.send_command(f"MOVEMULTI:{a1},{a2},{a3},{a4}:{duration_ms}", immediate=True)
+
+    def send_motion_pause(self):
+        """Gửi lệnh tạm dừng bộ nội suy trajectory tức thời trên ESP32 (MOTION_PAUSE)."""
+        self.send_command("MOTION_PAUSE", immediate=True)
+
+    def send_motion_resume(self):
+        """Gửi lệnh tiếp tục trajectory trên ESP32 (MOTION_RESUME)."""
+        self.send_command("MOTION_RESUME", immediate=True)
+
+    def send_motion_stop(self):
+        """Gửi lệnh dừng và hủy trajectory ngay lập tức trên ESP32 (MOTION_STOP)."""
+        self.send_command("MOTION_STOP", immediate=True)
+
+    def send_set_speed(self, speed_deg_per_sec: int):
+        """Gửi lệnh cài đặt tốc độ góc (°/s) (SETSPEED:<spd>)."""
+        speed_deg_per_sec = max(5, min(300, speed_deg_per_sec))
+        self.send_command(f"SETSPEED:{speed_deg_per_sec}", immediate=True)
+
+    def send_stop_move(self):
+        """Gửi lệnh dừng chuyển động nội suy ngay lập tức (STOPMOVE)."""
+        self.send_command("STOPMOVE", immediate=True)
+
     def _serial_worker_loop(self):
         """Vòng lặp đọc dữ liệu Serial trong luồng riêng."""
         buffer = ""
@@ -288,5 +330,11 @@ class CommunicationManager:
                     selected_mask = int(parts[4])
                     mode_str = parts[5].strip()
                     self.rx_queue.put(("telemetry", angles, selected_mask, mode_str))
+            except Exception:
+                pass
+        elif line.startswith("DONE:"):
+            try:
+                motion_id = int(line[5:].strip())
+                self.rx_queue.put(("motion_done", motion_id))
             except Exception:
                 pass

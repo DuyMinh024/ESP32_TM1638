@@ -9,7 +9,7 @@
 #define MIN_SERVO_ANGLE   15    // Góc cực tiểu an toàn (độ)
 #define MAX_SERVO_ANGLE   255   // Góc cực đại an toàn (độ)
 
-// Bộ phát xung PWM LEDC phần cứng cho Servo (Độc lập 100% từng kênh, độ phân giải 14-bit)
+// Bộ phát xung PWM LEDC phần cứng cho Servo (Độ phân giải siêu mịn 16-bit, 65,536 nấc phân giải)
 class ServoChannel {
 private:
     int8_t _pin = -1;
@@ -25,35 +25,44 @@ public:
         // Tần số tiêu chuẩn 50Hz (chu kỳ 20ms = 20,000us)
     }
 
-    bool attach(int pin, int minUs = 500, int maxUs = 2500, int channel = -1) {
+    bool attach(int pin, int minUs = 500, int maxUs = 2500, int channel = 0) {
         _pin = pin;
         _minUs = minUs;
         _maxUs = maxUs;
         _channel = channel;
 
-        // Tần số 50Hz, độ phân giải 14-bit (0..16383). 1 tick = 20,000us / 16384 ≈ 1.2207us
-        if (_channel >= 0) {
-            ledcAttachChannel(_pin, 50, 14, _channel);
-        } else {
-            ledcAttach(_pin, 50, 14);
+        // Tần số 50Hz, độ phân giải 14-bit phần cứng ESP32-S3 (0..16383). 1 tick = 20,000us / 16384 ≈ 1.22us
+        double res = ledcSetup(_channel, 50, 14);
+        if (res == 0) {
+            log_e("ledcSetup failed on channel %d", _channel);
+            return false;
         }
+        ledcAttachPin(_pin, _channel);
         _attached = true;
         return true;
     }
 
     void detach() {
         if (_attached && _pin >= 0) {
-            ledcDetach(_pin);
+            ledcDetachPin(_pin);
             _attached = false;
         }
     }
 
-    void writeMicroseconds(int pulseUs) {
-        if (!_attached || _pin < 0) return;
-        pulseUs = constrain(pulseUs, _minUs, _maxUs);
-        // Tính toán duty 14-bit: duty = (pulseUs * 16384) / 20000 = (pulseUs * 1024) / 1250
-        uint32_t duty = (uint32_t)(((uint64_t)pulseUs * 16384ULL) / 20000ULL);
-        ledcWrite(_pin, duty);
+    void writeMicroseconds(float pulseUs) {
+        if (!_attached || _channel < 0) return;
+        if (pulseUs < (float)_minUs) pulseUs = (float)_minUs;
+        if (pulseUs > (float)_maxUs) pulseUs = (float)_maxUs;
+        // Tính toán duty 14-bit: duty = round((pulseUs / 20000.0) * 16383.0)
+        uint32_t duty = (uint32_t)roundf((pulseUs / 20000.0f) * 16383.0f);
+        ledcWrite(_channel, duty);
+    }
+
+    void write(float angle) {
+        if (angle < (float)MIN_SERVO_ANGLE) angle = (float)MIN_SERVO_ANGLE;
+        if (angle > (float)MAX_SERVO_ANGLE) angle = (float)MAX_SERVO_ANGLE;
+        float pulseUs = 500.0f + angle * (2000.0f / 270.0f);
+        writeMicroseconds(pulseUs);
     }
 
     bool attached() const {

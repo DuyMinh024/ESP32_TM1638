@@ -16,7 +16,7 @@ static const char* blinkTexts[9] = {
     "SET  HOM",  // S3: Set Home 135°
     "SET   15",  // S4: Set Góc Min 15°
     "SET  255",  // S5: Set Góc Max 255°
-    "RES    6",  // S6: Dự phòng
+    "SPD-SET",  // S6: Chọn Tốc Độ (Speed Preset)
     "PWR  OFF",  // S7: Bật / Tắt Nguồn
     "MENU-ROT"   // S8: Menu System
 };

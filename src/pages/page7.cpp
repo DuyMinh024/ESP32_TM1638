@@ -61,7 +61,12 @@ void page7_wakeup() {
         setMotorAngle(i + 1, motorAngles[i]);
     }
 
-    // 2. REV8-10: Reset biến Auto Sweep khi thức dậy
+    // 2. Khôi phục dịch vụ Wi-Fi AP & OTA
+    if (!otaManager_isServiceActive()) {
+        otaManager_start();
+    }
+
+    // 3. REV8-10: Reset biến Auto Sweep khi thức dậy
     resetAutoSweep();
 
     // 3. Tắt 8 LED đơn

@@ -2,6 +2,7 @@
 #include "pages/page7.h"
 #include "pages/page8.h"
 #include "page_manager.h"
+#include "motion_controller.h"
 #include <string.h>
 #include <ctype.h>
 
@@ -66,6 +67,14 @@ static void sendAck(const char* msg, bool fromWifi) {
     }
 }
 
+void cmdParser_broadcast(const char* msg) {
+    if (!msg) return;
+    Serial.print(msg);
+    if (tcpClient && tcpClient.connected()) {
+        tcpClient.print(msg);
+    }
+}
+
 // REV8-01 + SW-09: Parse lệnh an toàn bằng C-string, strtol strict validation
 static void executeCommand(const char* rawCmd, bool fromWifi) {
     if (rawCmd == nullptr || rawCmd[0] == '\0') return;
@@ -115,7 +124,9 @@ static void executeCommand(const char* rawCmd, bool fromWifi) {
             strncmp(rawCmd, "ALL:", 4) == 0 ||
             strncmp(rawCmd, "SEL:", 4) == 0 ||
             strncmp(rawCmd, "STEP:", 5) == 0 ||
-            strncmp(rawCmd, "SETGROUP:", 9) == 0) {
+            strncmp(rawCmd, "SETGROUP:", 9) == 0 ||
+            strncmp(rawCmd, "MOVE:", 5) == 0 ||
+            strncmp(rawCmd, "MOVEMULTI:", 10) == 0) {
             sendAck("ERR:AUTO_LOCKED", fromWifi);
             return;
         }
@@ -244,8 +255,7 @@ static void executeCommand(const char* rawCmd, bool fromWifi) {
         }
 
         char ackText[32];
-        snprintf(ackText, sizeof(ackText), "ACK:SETGROUP:%ld", val);
-        sendAck(ackText, fromWifi);
+        sendAck("ACK:SETGROUP:OK", fromWifi);
         cmdParser_sendTelemetry();
     } else if (strncmp(rawCmd, "SEL:", 4) == 0) {
         // Cú pháp: SEL:<m1>,<m2>,<m3>,<m4> (ví dụ: SEL:1,0,1,0)
@@ -328,6 +338,158 @@ static void executeCommand(const char* rawCmd, bool fromWifi) {
         } else {
             sendAck("ERR:INVALID_MODE", fromWifi);
         }
+    } else if (strcasecmp(rawCmd, "MOTION_PAUSE") == 0) {
+        motion_pause();
+        sendAck("ACK:MOTION_PAUSED", fromWifi);
+    } else if (strcasecmp(rawCmd, "MOTION_RESUME") == 0) {
+        motion_resume();
+        sendAck("ACK:MOTION_RESUMED", fromWifi);
+    } else if (strcasecmp(rawCmd, "MOTION_STOP") == 0) {
+        motion_stop();
+        sendAck("ACK:MOTION_STOPPED", fromWifi);
+    } else if (strncmp(rawCmd, "MOVE:", 5) == 0) {
+        // Cú pháp hỗ trợ 2 dạng:
+        // Dạng 1: MOVE:<id>:<motor>:<angle>:<duration_ms>
+        // Dạng 2: MOVE:<motor>:<angle>:<duration_ms>
+        const char* p1 = rawCmd + 5;
+        char* end1;
+        long token1 = strtol(p1, &end1, 10);
+        if (p1 == end1 || *end1 != ':') {
+            sendAck("ERR:INVALID_MOVE_PARAMS", fromWifi);
+            return;
+        }
+
+        uint32_t motionId = 0;
+        long motorIdx = 0;
+        long angle = 0;
+        long dur = 0;
+
+        char* end2;
+        long token2 = strtol(end1 + 1, &end2, 10);
+        if (end1 + 1 == end2 || *end2 != ':') {
+            sendAck("ERR:INVALID_MOVE_PARAMS", fromWifi);
+            return;
+        }
+
+        char* end3;
+        long token3 = strtol(end2 + 1, &end3, 10);
+
+        if (*end3 == ':') {
+            // Có 4 token -> MOVE:<id>:<motor>:<angle>:<duration_ms>
+            char* end4;
+            long token4 = strtol(end3 + 1, &end4, 10);
+            motionId = (uint32_t)token1;
+            motorIdx = token2;
+            angle = token3;
+            dur = token4;
+        } else {
+            // Có 3 token -> MOVE:<motor>:<angle>:<duration_ms>
+            motionId = 0;
+            motorIdx = token1;
+            angle = token2;
+            dur = token3;
+        }
+
+        if (motorIdx < 1 || motorIdx > 4) {
+            sendAck("ERR:INVALID_MOTOR", fromWifi);
+            return;
+        }
+        if (dur < 0 || dur > 120000) {
+            sendAck("ERR:DURATION_RANGE", fromWifi);
+            return;
+        }
+
+        if (page7_isStandby()) {
+            page7_wakeup();
+        }
+
+        motion_startMove((uint8_t)motorIdx, (float)angle, (unsigned long)dur, motionId);
+
+        char ackText[48];
+        if (motionId > 0) {
+            snprintf(ackText, sizeof(ackText), "ACK:%lu:OK", (unsigned long)motionId);
+        } else {
+            snprintf(ackText, sizeof(ackText), "ACK:MOVE:%ld:%ld:%ld", motorIdx, angle, dur);
+        }
+        sendAck(ackText, fromWifi);
+        cmdParser_sendTelemetry();
+    } else if (strncmp(rawCmd, "MOVEMULTI:", 10) == 0) {
+        // Cú pháp hỗ trợ 2 dạng:
+        // Dạng 1: MOVEMULTI:<id>:<a1>,<a2>,<a3>,<a4>:<duration_ms>
+        // Dạng 2: MOVEMULTI:<a1>,<a2>,<a3>,<a4>:<duration_ms>
+        const char* p = rawCmd + 10;
+        uint32_t motionId = 0;
+
+        const char* colonPos = strchr(p, ':');
+        const char* commaPos = strchr(p, ',');
+
+        if (colonPos != nullptr && commaPos != nullptr && colonPos < commaPos) {
+            // Có ID ở đầu: MOVEMULTI:<id>:<a1>,<a2>,<a3>,<a4>:<dur>
+            char* endId;
+            motionId = (uint32_t)strtoul(p, &endId, 10);
+            p = colonPos + 1;
+        }
+
+        char* c1;
+        float a1 = (float)strtod(p, &c1);
+        if (p == c1 || *c1 != ',') { sendAck("ERR:INVALID_MOVEMULTI_PARAMS", fromWifi); return; }
+        
+        char* c2;
+        float a2 = (float)strtod(c1 + 1, &c2);
+        if (c1 + 1 == c2 || *c2 != ',') { sendAck("ERR:INVALID_MOVEMULTI_PARAMS", fromWifi); return; }
+
+        char* c3;
+        float a3 = (float)strtod(c2 + 1, &c3);
+        if (c2 + 1 == c3 || *c3 != ',') { sendAck("ERR:INVALID_MOVEMULTI_PARAMS", fromWifi); return; }
+
+        char* c4;
+        float a4 = (float)strtod(c3 + 1, &c4);
+        if (c3 + 1 == c4 || *c4 != ':') { sendAck("ERR:INVALID_MOVEMULTI_PARAMS", fromWifi); return; }
+
+        char* endD;
+        long dur = strtol(c4 + 1, &endD, 10);
+        if (c4 + 1 == endD || (*endD != '\0' && *endD != '\r' && *endD != '\n' && *endD != ' ')) {
+            sendAck("ERR:INVALID_NUMBER", fromWifi);
+            return;
+        }
+
+        if (dur < 0 || dur > 120000) {
+            sendAck("ERR:DURATION_RANGE", fromWifi);
+            return;
+        }
+
+        if (page7_isStandby()) {
+            page7_wakeup();
+        }
+
+        motion_startMulti(a1, a2, a3, a4, (unsigned long)dur, motionId);
+
+        char ackText[48];
+        if (motionId > 0) {
+            snprintf(ackText, sizeof(ackText), "ACK:%lu:OK", (unsigned long)motionId);
+        } else {
+            snprintf(ackText, sizeof(ackText), "ACK:MOVEMULTI:OK:%ld", dur);
+        }
+        sendAck(ackText, fromWifi);
+        cmdParser_sendTelemetry();
+    } else if (strncmp(rawCmd, "SETSPEED:", 9) == 0) {
+        long spd = strtol(rawCmd + 9, nullptr, 10);
+        if (spd < 5 || spd > 300) {
+            sendAck("ERR:SPEED_RANGE", fromWifi);
+            return;
+        }
+        motion_setSpeed((int)spd);
+        char ackText[32];
+        snprintf(ackText, sizeof(ackText), "ACK:SETSPEED:%ld", spd);
+        sendAck(ackText, fromWifi);
+    } else if (strcasecmp(rawCmd, "GETSPEED") == 0) {
+        char ackText[32];
+        snprintf(ackText, sizeof(ackText), "ACK:GETSPEED:%d", motion_getSpeed());
+        sendAck(ackText, fromWifi);
+    } else if (strcasecmp(rawCmd, "STOPMOVE") == 0) {
+        motion_stop();
+        sendAck("ACK:STOPMOVE:OK", fromWifi);
+        cmdParser_sendTelemetry();
     } else if (strcasecmp(rawCmd, "GET") == 0) {
         cmdParser_sendTelemetry();
     } else {

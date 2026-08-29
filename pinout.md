@@ -29,9 +29,9 @@
 | | `DIR (Pin 1)` | `5V / VIN` | Chiều truyền | HIGH (5V) | 🟢 Đang dùng | Chiều truyền từ Cổng A sang Cổng B |
 | | `~OE (Pin 19)`| `GND` | Cho phép xuất | LOW (0V) | 🟢 Đang dùng | Kéo xuống GND để bật toàn bộ Output |
 | | `A1 (Pin 2)` | `GPIO 7` | Input PWM 1 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 1 từ ESP32 |
-| | `A2 (Pin 3)` | `GPIO 8` | Input PWM 2 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 2 từ ESP32 |
-| | `A3 (Pin 4)` | `GPIO 9` | Input PWM 3 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 3 từ ESP32 |
-| | `A4 (Pin 5)` | `GPIO 10` | Input PWM 4 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 4 từ ESP32 |
+| | `A2 (Pin 3)` | `GPIO 15` | Input PWM 2 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 2 từ ESP32 |
+| | `A3 (Pin 4)` | `GPIO 16` | Input PWM 3 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 3 từ ESP32 |
+| | `A4 (Pin 5)` | `GPIO 17` | Input PWM 4 | 3.3V Logic | 🟢 Đang dùng | Nhận xung PWM Motor 4 từ ESP32 |
 | **RDS51150 (Motor 1)** | `PWM (Vàng)` | `74HC245 B1 (Pin 18)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 1 |
 | **RDS51150 (Motor 2)** | `PWM (Vàng)` | `74HC245 B2 (Pin 17)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 2 |
 | **RDS51150 (Motor 3)** | `PWM (Vàng)` | `74HC245 B3 (Pin 16)` | PWM Output | 5.0V (50Hz) | 🟢 Đang dùng | Xung đệm 5V sạch điều khiển Motor 3 |
@@ -90,9 +90,9 @@
      [ESP32 GPIO 6] ---------------> TM1638 DIO
          |
      [ESP32 GPIO 7]  --> 74HC245 A1 (Pin 2)  ====> 74HC245 B1 (Pin 18) [5V PWM] --> Dây Vàng RDS51150 #1
-     [ESP32 GPIO 8]  --> 74HC245 A2 (Pin 3)  ====> 74HC245 B2 (Pin 17) [5V PWM] --> Dây Vàng RDS51150 #2
-     [ESP32 GPIO 9]  --> 74HC245 A3 (Pin 4)  ====> 74HC245 B3 (Pin 16) [5V PWM] --> Dây Vàng RDS51150 #3
-     [ESP32 GPIO 10] --> 74HC245 A4 (Pin 5)  ====> 74HC245 B4 (Pin 15) [5V PWM] --> Dây Vàng RDS51150 #4
+     [ESP32 GPIO 15] --> 74HC245 A2 (Pin 3)  ====> 74HC245 B2 (Pin 17) [5V PWM] --> Dây Vàng RDS51150 #2
+     [ESP32 GPIO 16] --> 74HC245 A3 (Pin 4)  ====> 74HC245 B3 (Pin 16) [5V PWM] --> Dây Vàng RDS51150 #3
+     [ESP32 GPIO 17] --> 74HC245 A4 (Pin 5)  ====> 74HC245 B4 (Pin 15) [5V PWM] --> Dây Vàng RDS51150 #4
 ```
 
 ---

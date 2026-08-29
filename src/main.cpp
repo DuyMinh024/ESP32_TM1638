@@ -4,6 +4,7 @@
 #include "page_manager.h"
 #include "ota_manager.h"
 #include "cmd_parser.h"
+#include "motion_controller.h"
 
 // ==========================================
 // 1. KHỞI TẠO ĐỐI TƯỢNG VÀ BIẾN TOÀN CỤC
@@ -44,13 +45,17 @@ void setup() {
     setMotorAngle(i + 1, 135);
   }
 
-  // 3. Khởi tạo dịch vụ OTA
-  otaManager_init();
+  // 3. Khởi tạo bộ nội suy quỹ đạo chuyển động S-Curve
+  motion_init();
 
-  // 4. Khởi tạo hệ thống quản lý Page (Page 1 -> Page 8)
+  // 4. Khởi tạo dịch vụ OTA & Wi-Fi SoftAP
+  otaManager_init();
+  otaManager_start();
+
+  // 5. Khởi tạo hệ thống quản lý Page (Page 1 -> Page 8)
   pageManager_init();
 
-  // 5. Khởi tạo bộ nhận lệnh Command Parser (Serial COM & Wi-Fi TCP Socket)
+  // 6. Khởi tạo bộ nhận lệnh Command Parser (Serial COM & Wi-Fi TCP Socket)
   cmdParser_init();
 
   // Hiển thị chào mừng ban đầu
@@ -108,6 +113,11 @@ void loop() {
   if (!otaManager_isUploading()) {
     pageManager_loop();
   }
+
+  // 4. Chạy vòng lặp nội suy quỹ đạo chuyển động S-Curve (50Hz Tick)
+  if (!otaManager_isUploading()) {
+    motion_loop();
+  }
 }
 
 // ==========================================
@@ -118,17 +128,18 @@ void setMotorAngle(uint8_t motorIndex, int angle, bool silent) {
   if (motorIndex < 1 || motorIndex > 4) return;
   angle = constrain(angle, MIN_SERVO_ANGLE, MAX_SERVO_ANGLE);
   motorAngles[motorIndex - 1] = angle;
-  // Ánh xạ tuyến tính góc 0-270 độ sang độ rộng xung 500-2500us
-  int pulseUs = map(angle, 0, 270, 500, 2500);
-  servos[motorIndex - 1].writeMicroseconds(pulseUs);
+  // Xuất xung trực tiếp qua phương thức write() độ phân giải 16-bit
+  servos[motorIndex - 1].write((float)angle);
   if (!silent) {
-    Serial.printf("[SERVO] Motor %d dat goc: %d do (Xung: %d us)\n", motorIndex, angle, pulseUs);
+    float pulseUs = 500.0f + (float)angle * (2000.0f / 270.0f);
+    Serial.printf("[SERVO] Motor %d dat goc: %d do (Xung: %.1f us - LEDC 14-Bit)\n", motorIndex, angle, pulseUs);
   }
 }
 
 void triggerEStop() {
   isEStopLatched = true;
   currentMode = MODE_MAN;
+  motion_stop();
   for (uint8_t i = 0; i < 4; i++) {
     servos[i].detach();
   }
@@ -144,8 +155,7 @@ void resetEStop() {
   const uint8_t servoPins[4] = {SERVO1_PIN, SERVO2_PIN, SERVO3_PIN, SERVO4_PIN};
   for (uint8_t i = 0; i < 4; i++) {
     servos[i].attach(servoPins[i], 500, 2500, i);
-    int pulseUs = map(motorAngles[i], 0, 270, 500, 2500);
-    servos[i].writeMicroseconds(pulseUs);
+    servos[i].write((float)motorAngles[i]);
   }
   uint8_t mIdx = getFirstSelectedMotor();
   char prefix[5];

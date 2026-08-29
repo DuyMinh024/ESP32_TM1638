@@ -18,9 +18,9 @@ Dự án PlatformIO điều khiển 4 động cơ **Servo tải nặng RDS51150 
 | **IC Đệm 74HC245** | `VCC (Pin 20)` / `DIR (Pin 1)` | `5V / VIN` | Nguồn & Hướng truyền | Cấp 5V, truyền từ Cổng A sang Cổng B |
 | | `GND (Pin 10)` / `~OE (Pin 19)`| `GND` | Mass & Cho phép xuất | Mass chung, kéo LOW để xuất tín hiệu |
 | | `A1 (Pin 2)` | `GPIO 7` | Input PWM Motor 1 | Xung PWM 3.3V từ ESP32-S3 |
-| | `A2 (Pin 3)` | `GPIO 8` | Input PWM Motor 2 | Xung PWM 3.3V từ ESP32-S3 |
-| | `A3 (Pin 4)` | `GPIO 9` | Input PWM Motor 3 | Xung PWM 3.3V từ ESP32-S3 |
-| | `A4 (Pin 5)` | `GPIO 10` | Input PWM Motor 4 | Xung PWM 3.3V từ ESP32-S3 |
+| | `A2 (Pin 3)` | `GPIO 15` | Input PWM Motor 2 | Xung PWM 3.3V từ ESP32-S3 |
+| | `A3 (Pin 4)` | `GPIO 16` | Input PWM Motor 3 | Xung PWM 3.3V từ ESP32-S3 |
+| | `A4 (Pin 5)` | `GPIO 17` | Input PWM Motor 4 | Xung PWM 3.3V từ ESP32-S3 |
 | **RDS51150 (Motor 1)** | `PWM (Dây Vàng)` | `74HC245 B1 (Pin 18)` | PWM Output 5.0V | Xung đệm 5V sạch điều khiển Motor 1 ($0^\circ - 270^\circ$) |
 | **RDS51150 (Motor 2)** | `PWM (Dây Vàng)` | `74HC245 B2 (Pin 17)` | PWM Output 5.0V | Xung đệm 5V sạch điều khiển Motor 2 ($0^\circ - 270^\circ$) |
 | **RDS51150 (Motor 3)** | `PWM (Dây Vàng)` | `74HC245 B3 (Pin 16)` | PWM Output 5.0V | Xung đệm 5V sạch điều khiển Motor 3 ($0^\circ - 270^\circ$) |

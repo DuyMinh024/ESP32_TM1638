@@ -14,4 +14,7 @@ void cmdParser_loop();
 // Gửi bản tin Telemetry trạng thái đến PC (Serial và Wi-Fi Client nếu có)
 void cmdParser_sendTelemetry();
 
+// Phát sóng thông điệp (ACK/DONE/LOG) tới cả Serial và TCP Client
+void cmdParser_broadcast(const char* msg);
+
 #endif // CMD_PARSER_H
